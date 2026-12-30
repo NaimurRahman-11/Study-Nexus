@@ -168,25 +168,35 @@ export function MarkdownNote({
       }
     }
 
-    // Rewrite inline `[^N]` and legacy `[Book ..., p. X]` into internal marker `§§FN:NUM§§`
+    // Rewrite/strip ALL inline `[^N]`, `[^3, ^4]`, `[^1, 2]` and legacy `[Book ..., p. X]` citations
+    // so chapter prose reads like a clean, uninterrupted textbook page.
+    // All sources remain registered inside the collapsible Sources (N) footer below.
     const normalizedBody = bodyPart
-      .replace(/\[\^(\d+)\]/g, (_m, n) => {
-        const mapped = footnoteByDeclaredNum.get(Number(n)) ?? Number(n);
-        return `§§FN:${mapped}§§`;
+      .replace(/\s*\[\^[\d,\s^]+\]/g, (m) => {
+        const nums = m.match(/\d+/g) ?? [];
+        for (const n of nums) {
+          const declared = Number(n);
+          if (!footnoteByDeclaredNum.has(declared)) {
+            footnoteByDeclaredNum.set(declared, declared);
+          }
+        }
+        return "";
       })
-      .replace(/\[([^\]]+?,\s*p\.\s*\d+(?:\s*,\s*\d+)*)\]/gi, (_m, inner: string) => {
+      .replace(/\s*\[([^\]]+?,\s*p\.\s*\d+(?:\s*,\s*\d+)*)\]/gi, (_m, inner: string) => {
         const pageNums = inner.match(/p\.\s*([\d,\s]+)/i);
         if (pageNums && pageNums[1].includes(",")) {
           const base = inner.replace(/,\s*p\.\s*[\d,\s]+$/i, "").trim();
-          return pageNums[1]
+          pageNums[1]
             .split(",")
             .map((p) => p.trim())
             .filter(Boolean)
-            .map((p) => `§§FN:${registerSource(`${base}, p. ${p}`)}§§`)
-            .join("");
+            .forEach((p) => registerSource(`${base}, p. ${p}`));
+        } else {
+          registerSource(inner);
         }
-        return `§§FN:${registerSource(inner)}§§`;
-      });
+        return "";
+      })
+      .replace(/\s+([।.,;!?])/g, "$1");
 
     return {
       bodyLines: normalizedBody.split("\n"),
@@ -194,15 +204,10 @@ export function MarkdownNote({
     };
   }, [content]);
 
-  const sourceByNum = useMemo(
-    () => new Map(sources.map((s) => [s.num, s])),
-    [sources]
-  );
-
   const alreadyLinkedIds = new Set<string>();
 
   const renderInline = (text: string, lineKey: string): React.ReactNode[] => {
-    const tokens = text.split(/(\*\*[^*]+\*\*|§§FN:\d+§§)/g);
+    const tokens = text.split(/(\*\*[^*]+\*\*)/g);
     return tokens.map((tok, idx) => {
       if (tok.startsWith("**") && tok.endsWith("**")) {
         const inner = tok.slice(2, -2);
@@ -213,29 +218,6 @@ export function MarkdownNote({
           >
             {linkifyConcepts(inner, linkableConcepts, onConceptClick, alreadyLinkedIds, `${lineKey}-b${idx}`)}
           </strong>
-        );
-      }
-      const fnMatch = tok.match(/^§§FN:(\d+)§§$/);
-      if (fnMatch) {
-        const num = Number(fnMatch[1]);
-        const src = sourceByNum.get(num);
-        return (
-          <sup key={`${lineKey}-${idx}`} className="ml-0.5 mr-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                if (src && src.pageNumber !== null && onCitationClick) {
-                  onCitationClick(src.bookTitle, src.pageNumber);
-                } else {
-                  setSourcesOpen(true);
-                }
-              }}
-              title={src ? `Source: ${src.bookTitle}${src.pageNumber ? `, p. ${src.pageNumber}` : ""}` : `Source ${num}`}
-              className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500/15 hover:bg-emerald-500/30 px-1 text-[9px] font-bold text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer align-super"
-            >
-              {num}
-            </button>
-          </sup>
         );
       }
       return (

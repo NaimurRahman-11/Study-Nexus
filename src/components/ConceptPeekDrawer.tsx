@@ -344,7 +344,7 @@ export function ConceptPeekDrawer({
                   )}
                 </h2>
                 <p className="text-[11px] text-slate-400">
-                  <strong className="text-slate-600 dark:text-slate-300">Bold lines</strong> = high-yield exam facts · tap numbers for sources
+                  <strong className="text-slate-600 dark:text-slate-300">Bold words</strong> = key exam facts · sources tucked neatly below
                 </p>
               </div>
 

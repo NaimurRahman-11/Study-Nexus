@@ -268,18 +268,16 @@ export async function synthesizeRevisionNote(
 ): Promise<string> {
   const ai = getGeminiClient();
 
-  // Build deduplicated compact numbered source legend so prose stays clean and readable
+  // Deduplicated source legend placed ONLY at the bottom so prose has zero inline clutter
   const sourceIndexMap = new Map<string, number>();
   const sourceLegend: string[] = [];
-  const getSourceTag = (f: FactWithSource) => {
+  const registerSource = (f: FactWithSource) => {
     const key = `${f.book_title}|${f.page_number}`;
-    let idx = sourceIndexMap.get(key);
-    if (!idx) {
-      idx = sourceLegend.length + 1;
+    if (!sourceIndexMap.has(key)) {
+      const idx = sourceLegend.length + 1;
       sourceIndexMap.set(key, idx);
       sourceLegend.push(`[${idx}] ${f.book_title}, p. ${f.page_number}`);
     }
-    return `[^${idx}]`;
   };
 
   // Prefer verbatim excerpt from the uploaded book image when available, falling back to statement
@@ -290,7 +288,8 @@ export async function synthesizeRevisionNote(
     const norm = exact.toLowerCase();
     if (!exact || seenText.has(norm)) continue;
     seenText.add(norm);
-    factLines.push(`${exact} ${getSourceTag(f)}`);
+    registerSource(f);
+    factLines.push(exact);
   }
 
   const connectedLines: string[] = [];
@@ -300,7 +299,8 @@ export async function synthesizeRevisionNote(
       const norm = exact.toLowerCase();
       if (!exact || seenText.has(norm)) continue;
       seenText.add(norm);
-      connectedLines.push(`[${c.name}] ${exact} ${getSourceTag(f)}`);
+      registerSource(f);
+      connectedLines.push(`[${c.name}] ${exact}`);
     }
   }
 
@@ -320,10 +320,10 @@ export async function synthesizeRevisionNote(
     `STRICT Verbatim Book-Style Rules:`,
     `1. **COPY EXACT CONTENT — DO NOT PARAPHRASE:** Keep the exact original sentences, wording, spelling, and especially EVERY digit/year/date/number (both Bengali ০-৯ and English 0-9) exactly as shown in the passages above. Never alter, guess, or translate words.`,
     `2. **NO BULLET LISTS — FLOWING PARAGRAPHS ONLY:** Write like a crisp printed textbook chapter using cohesive, natural paragraphs (2–5 sentences per paragraph). Do NOT use bullet points ("- ", "* ") or numbered lists in the body.`,
-    `3. **ZERO REPETITION:** If two passages state the same sentence or fact (even with slightly different phrasing), include the clearest/most complete exact version ONCE and keep its footnote markers together (e.g. [^1][^2]).`,
+    `3. **ZERO REPETITION:** If two passages state the same sentence or fact (even with slightly different phrasing), include the clearest/most complete exact version ONCE.`,
     `4. **LIGHT BOLD EMPHASIS:** Bold ONLY the key exam answers inside the sentences (years, dates, founders, discoverers, counts, rules, technical terms) so the eye catches them fast while reading.`,
     `5. **OPTIONAL CONNECTED NOTES:** Only if "Connected Passages" above is non-empty, add a short final section titled \`## Connected Notes\` containing one compact cohesive paragraph weaving in those exact cross-subject passages (no duplicates, no bullets). Omit this section completely if none exist.`,
-    `6. **SHORT FOOTNOTES:** Place only tiny markers like [^1] or [^2] at the end of sentences (never inline book names). At the very bottom, include \`SOURCES:\` followed verbatim by the numbered legend below:`,
+    `6. **NO INLINE CITATIONS OR FOOTNOTE NUMBERS:** Do NOT put \`[^1]\`, \`[^3, ^4]\`, \`[Book, p. 1]\`, or ANY reference markers inside the paragraphs! Keep reading completely uninterrupted. At the very bottom ONLY, include \`SOURCES:\` followed verbatim by the numbered legend below:`,
     sourceLegend.join("\n"),
     `7. **NO INVENTED FACTS & NO FILLER:** Do NOT add AI commentary, intro fluff ("Here is your summary"), "Study Coach" lists, or anything absent from the passages above.`,
   ]
@@ -407,9 +407,9 @@ export async function auditPageFactsAgainstImage(
 
   const prompt = [
     `You are a strict proofreader verifying OCR-extracted study facts against the ORIGINAL uploaded book page image.`,
-    `Check EVERY fact below character-by-character against what is ACTUALLY printed in the image:`,
+    `IMPORTANT: Read the numbers and text directly from the IMAGE FIRST without trusting the JSON below. Then compare every fact character-by-character:`,
     `- **DIGITS & NUMBERS (HIGHEST PRIORITY):** Inspect every single digit carefully for look-alike OCR errors:`,
-    `  - Bengali numerals: ৪ (4) vs ৮ (8), ১ (1) vs ৯ (9), ৩ (3) vs ৬ (6), ৭ (7) vs ২ (2), ০ (0) vs ৬ (6), ৫ (5) vs ৬ (6).`,
+    `  - Bengali numerals: ৪ (4, closed loop) vs ৮ (8, open right stroke), ১ (1) vs ৯ (9), ৩ (3) vs ৬ (6), ৭ (7) vs ২ (2), ০ (0) vs ৬ (6), ৫ (5) vs ৬ (6). Pay special attention to common Bengali study-book errors like ২৪ (24) misread as ২৮ (28) or vice versa.`,
     `  - English numerals: 3 vs 8, 4 vs 9, 1 vs 7, 5 vs 6, 0 vs 8.`,
     `- **NAMES, SPELLINGS & DATES:** Check author names, years, dynasty names, article numbers, counts, and Bengali conjuncts/vowel signs.`,
     `- **EXACTNESS:** If a fact accurately matches the image (even with harmless spacing differences), DO NOT report it. ONLY report genuine mismatches, misread digits, or inaccurate wording.`,

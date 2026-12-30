@@ -150,12 +150,13 @@ export async function POST(
       }
     }
 
-    // When refreshing, pass existing note so Gemini enriches & deduplicates rather than rewriting blindly
+    // Always rebuild fresh from the authoritative database facts so corrected digits/edits
+    // immediately replace any stale text from an older cached summary.
     const summary = await synthesizeRevisionNote(
       concept as Concept,
       directFacts,
       connectedSummary,
-      force ? concept.cached_summary : null
+      null
     );
     const updatedAt = new Date().toISOString();
 

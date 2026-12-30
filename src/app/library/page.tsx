@@ -278,7 +278,7 @@ export default function LibraryPage() {
                       </span>
                       {issue.applied ? (
                         <span className="inline-flex items-center gap-1 font-bold text-emerald-600">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Fixed
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Fixed &amp; cache cleared
                         </span>
                       ) : (
                         <button

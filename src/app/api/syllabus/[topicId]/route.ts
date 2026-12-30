@@ -259,11 +259,12 @@ export async function POST(
       created_at: new Date().toISOString(),
     } as Concept;
 
+    // Always rebuild from authoritative database facts so OCR/audit fixes replace any stale digits
     const handNote = await synthesizeRevisionNote(
       fakeConcept,
       ctx.facts,
       [],
-      ctx.savedNote?.hand_note ?? null
+      null
     );
 
     const updatedAt = new Date().toISOString();

@@ -37,10 +37,35 @@ export async function PATCH(
       .update(update)
       .eq("id", id)
       .eq("user_id", user.id)
-      .select("id, statement, excerpt, importance")
+      .select("id, subject_id, statement, excerpt, importance")
       .single();
 
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+
+    // Invalidate stale cached chapters referencing this fact so corrected digits/wording appear immediately
+    const { data: fcRows } = await supabase
+      .from("fact_concepts")
+      .select("concept_id")
+      .eq("fact_id", id);
+
+    const linkedConceptIds = (fcRows ?? []).map((r) => r.concept_id);
+    if (linkedConceptIds.length > 0) {
+      await supabase
+        .from("concepts")
+        .update({ cached_summary: null, summary_updated_at: null })
+        .in("id", linkedConceptIds)
+        .eq("user_id", user.id);
+    }
+
+    if (data?.subject_id) {
+      // Gracefully clear cached syllabus hand-notes for this subject (if migration 004 is applied)
+      await supabase
+        .from("syllabus_notes")
+        .delete()
+        .eq("user_id", user.id)
+        .eq("subject_id", data.subject_id);
+    }
+
     return NextResponse.json({ fact: data });
   } catch (err) {
     return NextResponse.json(
