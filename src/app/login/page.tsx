@@ -51,7 +51,7 @@ export default function LoginPage() {
           <div>
             <h1 className="text-xl font-bold text-slate-900 dark:text-white">StudyNexus</h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Personal cross-subject AI study assistant (\$0 free tier)
+              Personal cross-subject AI study assistant ($0 free tier)
             </p>
           </div>
         </div>
