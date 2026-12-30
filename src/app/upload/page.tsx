@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
   Camera,
   CheckCircle2,
   FileText,
   Loader2,
+  RefreshCw,
   Sparkles,
   Trash2,
   UploadCloud,
@@ -30,6 +31,7 @@ interface QueueItem {
 
 export default function UploadPage() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [subjectsLoading, setSubjectsLoading] = useState(true);
   const [subjectId, setSubjectId] = useState("");
   const [bookTitle, setBookTitle] = useState("");
   const [existingBooks, setExistingBooks] = useState<
@@ -43,18 +45,73 @@ export default function UploadPage() {
   const [processing, setProcessing] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
+  const loadSubjectsAndBooks = useCallback(async () => {
+    setSubjectsLoading(true);
+    setGlobalError(null);
+    try {
+      const [sRes, bRes] = await Promise.all([fetch("/api/subjects"), fetch("/api/books")]);
+      const sJson = await sRes.json();
+      if (!sRes.ok) {
+        throw new Error(sJson.error || `Could not load subjects (HTTP ${sRes.status}).`);
+      }
+      const list: Subject[] = sJson.subjects ?? [];
+      setSubjects(list);
+      if (list.length > 0) {
+        setSubjectId((prev) => prev || list[0].id);
+      } else {
+        setGlobalError(
+          "No subjects found yet. Make sure supabase/migrations/001_initial_schema.sql has been run in Supabase SQL Editor."
+        );
+      }
+      if (bRes.ok) {
+        const bJson = await bRes.json();
+        setExistingBooks(bJson.books ?? []);
+      }
+    } catch (err) {
+      setGlobalError(
+        err instanceof Error ? err.message : "Could not load subjects. Check your Supabase setup."
+      );
+    } finally {
+      setSubjectsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    Promise.all([
-      fetch("/api/subjects").then((r) => r.json()),
-      fetch("/api/books").then((r) => r.json()),
-    ])
-      .then(([sJson, bJson]) => {
+    let cancelled = false;
+    Promise.all([fetch("/api/subjects"), fetch("/api/books")])
+      .then(async ([sRes, bRes]) => {
+        const sJson = await sRes.json();
+        if (!sRes.ok) {
+          throw new Error(sJson.error || `Could not load subjects (HTTP ${sRes.status}).`);
+        }
+        const bJson = bRes.ok ? await bRes.json() : { books: [] };
+        if (cancelled) return;
         const list: Subject[] = sJson.subjects ?? [];
         setSubjects(list);
-        if (list.length > 0) setSubjectId(list[0].id);
+        if (list.length > 0) {
+          setSubjectId((prev) => prev || list[0].id);
+        } else {
+          setGlobalError(
+            "No subjects found yet. Make sure supabase/migrations/001_initial_schema.sql has been run in Supabase SQL Editor."
+          );
+        }
         setExistingBooks(bJson.books ?? []);
       })
-      .catch(() => setGlobalError("Could not load subjects. Check your Supabase setup."));
+      .catch((err) => {
+        if (!cancelled) {
+          setGlobalError(
+            err instanceof Error
+              ? err.message
+              : "Could not load subjects. Check your Supabase setup."
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setSubjectsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   function addFiles(fileList: FileList | null) {
@@ -186,18 +243,39 @@ export default function UploadPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Subject
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Subject (BCS Syllabus)
+                  </label>
+                  {subjects.length === 0 && !subjectsLoading && (
+                    <button
+                      type="button"
+                      onClick={loadSubjectsAndBooks}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
+                    >
+                      <RefreshCw className="h-3 w-3" /> Retry
+                    </button>
+                  )}
+                </div>
                 <select
                   value={subjectId}
                   onChange={(e) => setSubjectId(e.target.value)}
-                  disabled={processing}
-                  className="w-full rounded-xl border border-slate-300/80 dark:border-slate-700/80 bg-white/90 dark:bg-slate-950/80 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-3 focus:ring-emerald-500/15"
+                  disabled={processing || subjectsLoading || subjects.length === 0}
+                  className="w-full rounded-xl border border-slate-300/80 dark:border-slate-700/80 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-3 focus:ring-emerald-500/15 disabled:opacity-60"
                 >
+                  {subjectsLoading && (
+                    <option value="">Loading BCS subjects…</option>
+                  )}
+                  {!subjectsLoading && subjects.length === 0 && (
+                    <option value="">No subjects loaded — see error below</option>
+                  )}
                   {subjects.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} {s.name_bn ? `(${s.name_bn})` : ""}
+                    <option
+                      key={s.id}
+                      value={s.id}
+                      className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      {s.name_bn ? `${s.name_bn} — ${s.name}` : s.name}
                     </option>
                   ))}
                 </select>

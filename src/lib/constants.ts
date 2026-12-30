@@ -5,18 +5,23 @@ export interface DefaultSubjectSeed {
   sort_order: number;
 }
 
-// 10 standard BCS / Bangladesh Government Job Exam subjects
+// Official 10 BPSC BCS Preliminary Examination Syllabus Subjects (Bengali & English titles)
 export const DEFAULT_SUBJECTS: DefaultSubjectSeed[] = [
-  { name: "Bengali Language & Literature", name_bn: "বাংলা ভাষা ও সাহিত্য", color: "#e11d48", sort_order: 1 },
-  { name: "English Language & Literature", name_bn: "ইংরেজি ভাষা ও সাহিত্য", color: "#2563eb", sort_order: 2 },
+  { name: "Bangla Language and Literature", name_bn: "বাংলা ভাষা ও সাহিত্য", color: "#e11d48", sort_order: 1 },
+  { name: "English Language and Literature", name_bn: "ইংরেজি ভাষা ও সাহিত্য", color: "#2563eb", sort_order: 2 },
   { name: "Bangladesh Affairs", name_bn: "বাংলাদেশ বিষয়াবলি", color: "#059669", sort_order: 3 },
   { name: "International Affairs", name_bn: "আন্তর্জাতিক বিষয়াবলি", color: "#7c3aed", sort_order: 4 },
-  { name: "Geography, Environment & Disaster", name_bn: "ভূগোল, পরিবেশ ও দুর্যোগ", color: "#0891b2", sort_order: 5 },
+  {
+    name: "Geography (Bangladesh and World), Environment and Disaster Management",
+    name_bn: "ভূগোল (বাংলাদেশ ও বিশ্ব), পরিবেশ ও দুর্যোগ ব্যবস্থাপনা",
+    color: "#0891b2",
+    sort_order: 5,
+  },
   { name: "General Science", name_bn: "সাধারণ বিজ্ঞান", color: "#ea580c", sort_order: 6 },
-  { name: "Computer & IT", name_bn: "কম্পিউটার ও তথ্যপ্রযুক্তি", color: "#4f46e5", sort_order: 7 },
+  { name: "Computer and Information Technology", name_bn: "কম্পিউটার ও তথ্য প্রযুক্তি", color: "#4f46e5", sort_order: 7 },
   { name: "Mathematical Reasoning", name_bn: "গাণিতিক যুক্তি", color: "#d97706", sort_order: 8 },
   { name: "Mental Ability", name_bn: "মানসিক দক্ষতা", color: "#db2777", sort_order: 9 },
-  { name: "Ethics, Values & Good Governance", name_bn: "নৈতিকতা, মূল্যবোধ ও সুশাসন", color: "#0d9488", sort_order: 10 },
+  { name: "Ethics, Values and Good Governance", name_bn: "নৈতিকতা, মূল্যবোধ ও সুশাসন", color: "#0d9488", sort_order: 10 },
 ];
 
 export const CONCEPT_CATEGORIES = [
