@@ -37,6 +37,7 @@ interface QueueItem {
   label: string;
   pageNumber: number;
   prepared: PreparedPageFile;
+  pageId?: string;
   status: "queued" | "uploading" | "extracting" | "done" | "error";
   durationMs?: number;
   error?: string;
@@ -71,6 +72,7 @@ export default function UploadPage() {
   const [entries, setEntries] = useState<SelectedEntry[]>([]);
   const [dragging, setDragging] = useState(false);
   const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [retryingIds, setRetryingIds] = useState<Set<string>>(new Set());
   const [preparing, setPreparing] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [stageLabel, setStageLabel] = useState("");
@@ -356,12 +358,13 @@ export default function UploadPage() {
     let factsTotal = 0;
     const linkedSubjectNames = new Set<string>();
 
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
+    const processSingleItem = async (item: QueueItem) => {
       const itemStart = Date.now();
-      try {
-        setStageLabel(`Uploading page ${item.pageNumber} (${i + 1}/${items.length})…`);
-        updateItem(item.id, { status: "uploading" });
+      let currentPageId = item.pageId;
+
+      if (!currentPageId) {
+        setStageLabel(`Uploading page ${item.pageNumber}…`);
+        updateItem(item.id, { status: "uploading", error: undefined });
 
         const urlRes = await fetch("/api/upload-url", {
           method: "POST",
@@ -384,35 +387,45 @@ export default function UploadPage() {
         });
         if (!putRes.ok) throw new Error("Direct upload to Supabase Storage failed.");
 
-        setStageLabel(
-          `AI reading & linking concepts for p. ${item.pageNumber} (${i + 1}/${items.length})…`
-        );
-        updateItem(item.id, { status: "extracting" });
+        currentPageId = urlJson.page.id as string;
+        updateItem(item.id, { pageId: currentPageId });
+      }
 
-        const ingestRes = await fetch("/api/ingest", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pageId: urlJson.page.id }),
-        });
-        const ingestJson = await ingestRes.json();
-        if (!ingestRes.ok) throw new Error(ingestJson.error || "AI extraction failed.");
+      setStageLabel(`AI reading & linking concepts for p. ${item.pageNumber}…`);
+      updateItem(item.id, { status: "extracting", error: undefined });
 
-        const fCount = ingestJson.summary?.factsInserted ?? 0;
-        const cSubjs: Array<{ id: string; name: string; color: string }> =
-          ingestJson.summary?.connectedSubjects ?? [];
+      const ingestRes = await fetch("/api/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pageId: currentPageId }),
+      });
+      const ingestJson = await ingestRes.json();
+      if (!ingestRes.ok) throw new Error(ingestJson.error || "AI extraction failed.");
 
+      const fCount = ingestJson.summary?.factsInserted ?? 0;
+      const cSubjs: Array<{ id: string; name: string; color: string }> =
+        ingestJson.summary?.connectedSubjects ?? [];
+
+      updateItem(item.id, {
+        status: "done",
+        pageId: currentPageId,
+        durationMs: Date.now() - itemStart,
+        factsCount: fCount,
+        connectedSubjects: cSubjs,
+        mergeSuggestions: ingestJson.summary?.mergeSuggestionsCreated ?? 0,
+      });
+
+      return { fCount, cSubjs };
+    };
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const itemStart = Date.now();
+      try {
+        const { fCount, cSubjs } = await processSingleItem(item);
         doneTotal += 1;
         factsTotal += fCount;
         cSubjs.forEach((s) => linkedSubjectNames.add(s.name));
-
-        updateItem(item.id, {
-          status: "done",
-          durationMs: Date.now() - itemStart,
-          factsCount: fCount,
-          connectedSubjects: cSubjs,
-          mergeSuggestions: ingestJson.summary?.mergeSuggestionsCreated ?? 0,
-        });
-
         await new Promise((r) => setTimeout(r, 900));
       } catch (err) {
         failedTotal += 1;
@@ -458,8 +471,119 @@ export default function UploadPage() {
     }
   }
 
+  const retryQueueItem = useCallback(
+    async (item: QueueItem) => {
+      if (retryingIds.has(item.id) || processing) return;
+      setRetryingIds((prev) => {
+        const next = new Set(prev);
+        next.add(item.id);
+        return next;
+      });
+
+      const updateItem = (id: string, patch: Partial<QueueItem>) => {
+        setQueue((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+      };
+
+      const itemStart = Date.now();
+      let currentPageId = item.pageId;
+      try {
+        if (!currentPageId) {
+          updateItem(item.id, { status: "uploading", error: undefined });
+          const urlRes = await fetch("/api/upload-url", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              subjectId,
+              bookTitle: bookTitle.trim(),
+              pageNumber: item.pageNumber,
+              mimeType: item.prepared.mimeType,
+              fileExtension: item.prepared.fileExtension,
+            }),
+          });
+          const urlJson = await urlRes.json();
+          if (!urlRes.ok) throw new Error(urlJson.error || "Failed to prepare upload URL.");
+
+          const putRes = await fetch(urlJson.uploadUrl, {
+            method: "PUT",
+            headers: { "Content-Type": item.prepared.mimeType },
+            body: item.prepared.blob,
+          });
+          if (!putRes.ok) throw new Error("Direct upload to Supabase Storage failed.");
+
+          currentPageId = urlJson.page.id as string;
+          updateItem(item.id, { pageId: currentPageId });
+        }
+
+        updateItem(item.id, { status: "extracting", error: undefined });
+        const ingestRes = await fetch("/api/ingest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pageId: currentPageId }),
+        });
+        const ingestJson = await ingestRes.json();
+        if (!ingestRes.ok) throw new Error(ingestJson.error || "AI extraction failed.");
+
+        const fCount = ingestJson.summary?.factsInserted ?? 0;
+        const cSubjs: Array<{ id: string; name: string; color: string }> =
+          ingestJson.summary?.connectedSubjects ?? [];
+
+        updateItem(item.id, {
+          status: "done",
+          pageId: currentPageId,
+          durationMs: Date.now() - itemStart,
+          factsCount: fCount,
+          connectedSubjects: cSubjs,
+          mergeSuggestions: ingestJson.summary?.mergeSuggestionsCreated ?? 0,
+        });
+
+        setLastBatchSummary((prev) =>
+          prev
+            ? {
+                ...prev,
+                done: prev.done + 1,
+                failed: Math.max(0, prev.failed - 1),
+                facts: prev.facts + fCount,
+                linkedNames: Array.from(
+                  new Set([...prev.linkedNames, ...cSubjs.map((s) => s.name)])
+                ),
+              }
+            : prev
+        );
+
+        pushToast(
+          "success",
+          `Page ${item.pageNumber} extracted!`,
+          `Collected ${fCount} facts in ${formatSeconds(Date.now() - itemStart)}.`
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Retry failed.";
+        updateItem(item.id, {
+          status: "error",
+          durationMs: Date.now() - itemStart,
+          error: msg,
+        });
+        pushToast("error", `Retry failed for p. ${item.pageNumber}`, msg);
+      } finally {
+        setRetryingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(item.id);
+          return next;
+        });
+      }
+    },
+    [bookTitle, processing, pushToast, retryingIds, subjectId]
+  );
+
+  const retryAllFailed = useCallback(async () => {
+    const failedItems = queue.filter((q) => q.status === "error");
+    for (const item of failedItems) {
+      await retryQueueItem(item);
+    }
+  }, [queue, retryQueueItem]);
+
   const doneCount = queue.filter((q) => q.status === "done").length;
-  const finishedCount = queue.filter((q) => q.status === "done" || q.status === "error").length;
+  const failedCount = queue.filter((q) => q.status === "error").length;
+  const finishedCount = doneCount + failedCount;
   const progressPct = queue.length > 0 ? Math.round((finishedCount / queue.length) * 100) : 0;
 
   // Quick-pick chips for books the user already uploaded
@@ -743,12 +867,27 @@ export default function UploadPage() {
                 )}
               </div>
             </div>
-            <Link
-              href="/revise"
-              className="shrink-0 inline-flex items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-xs font-bold transition-colors"
-            >
-              Open Collections →
-            </Link>
+            <div className="flex items-center gap-2 shrink-0">
+              {lastBatchSummary.failed > 0 && (
+                <button
+                  type="button"
+                  onClick={retryAllFailed}
+                  disabled={retryingIds.size > 0}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white px-3.5 py-2 text-xs font-bold active:scale-95 transition-all disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${retryingIds.size > 0 ? "animate-spin" : ""}`}
+                  />
+                  Retry Failed ({lastBatchSummary.failed})
+                </button>
+              )}
+              <Link
+                href="/revise"
+                className="shrink-0 inline-flex items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-xs font-bold transition-colors"
+              >
+                Open Collections →
+              </Link>
+            </div>
           </div>
         )}
 
@@ -819,9 +958,23 @@ export default function UploadPage() {
                         </span>
                       )}
                       {item.status === "error" && (
-                        <span className="text-red-600 flex items-center gap-1">
-                          <AlertCircle className="h-3.5 w-3.5" /> Failed
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-red-600 flex items-center gap-1">
+                            <AlertCircle className="h-3.5 w-3.5" /> Failed
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => retryQueueItem(item)}
+                            disabled={retryingIds.has(item.id) || processing}
+                            title="Retry extraction"
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-bold active:scale-95 transition-all disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`h-3 w-3 ${retryingIds.has(item.id) ? "animate-spin" : ""}`}
+                            />
+                            Retry
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>

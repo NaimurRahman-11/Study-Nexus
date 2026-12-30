@@ -158,29 +158,50 @@ export async function extractPageKnowledge(
     .filter(Boolean)
     .join("\n");
 
-  const response = await withBackoff(() =>
-    ai.models.generateContent({
-      model: getFlashModel(),
-      contents: [
-        {
-          inlineData: {
-            mimeType,
-            data: base64Data,
-          },
-        },
-        prompt,
-      ],
-      config: {
-        temperature: 0.1,
-        responseMimeType: "application/json",
-        responseSchema: EXTRACTION_RESPONSE_SCHEMA,
-      },
-    })
-  );
+  let text = "";
+  let lastFinishReason = "";
 
-  const text = response.text?.trim();
+  // Retry once automatically if Gemini returns an empty body on a transient hiccup
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await withBackoff(() =>
+      ai.models.generateContent({
+        model: getFlashModel(),
+        contents: [
+          {
+            inlineData: {
+              mimeType,
+              data: base64Data,
+            },
+          },
+          prompt,
+        ],
+        config: {
+          temperature: attempt === 0 ? 0.1 : 0.25,
+          responseMimeType: "application/json",
+          responseSchema: EXTRACTION_RESPONSE_SCHEMA,
+        },
+      })
+    );
+
+    const directText = response.text?.trim() ?? "";
+    const candidateParts = response.candidates?.[0]?.content?.parts ?? [];
+    const fallbackText = candidateParts
+      .map((p) => (typeof p.text === "string" ? p.text : ""))
+      .join("")
+      .trim();
+
+    text = directText || fallbackText;
+    lastFinishReason = String(response.candidates?.[0]?.finishReason ?? "");
+
+    if (text) break;
+  }
+
   if (!text) {
-    throw new Error("Gemini returned an empty extraction response.");
+    throw new Error(
+      `Gemini returned an empty extraction response${
+        lastFinishReason ? ` (reason: ${lastFinishReason})` : ""
+      }. Click Retry to try again.`
+    );
   }
 
   let parsedJson: unknown;
