@@ -29,7 +29,7 @@ interface SelectedEntry {
   id: string;
   file: File;
   previewUrl: string | null;
-  fromClipboard?: boolean;
+  source?: "clipboard" | "camera" | "file";
 }
 
 interface QueueItem {
@@ -54,10 +54,10 @@ function formatSeconds(ms: number): string {
   return `${m}m ${String(s).padStart(2, "0")}s`;
 }
 
-function makeClipboardFilename(mimeType: string): string {
+function makeNamedImageFilename(prefix: string, mimeType: string): string {
   const ext = mimeType.includes("jpeg") ? "jpg" : mimeType.includes("webp") ? "webp" : "png";
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  return `clipboard-${stamp}.${ext}`;
+  return `${prefix}-${stamp}.${ext}`;
 }
 
 export default function UploadPage() {
@@ -113,23 +113,29 @@ export default function UploadPage() {
   }, []);
 
   const addFiles = useCallback(
-    (incoming: File[], fromClipboard = false) => {
+    (incoming: File[], source: "clipboard" | "camera" | "file" = "file") => {
       if (incoming.length === 0) return;
       const newEntries: SelectedEntry[] = incoming.map((file) => ({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         file,
         previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
-        fromClipboard,
+        source,
       }));
       setEntries((prev) => [...prev, ...newEntries]);
       setGlobalError(null);
       setLastBatchSummary(null);
 
-      if (fromClipboard) {
+      if (source === "clipboard") {
         pushToast(
           "success",
           "Screenshot pasted!",
           `Added ${incoming.length} image(s) from your clipboard.`
+        );
+      } else if (source === "camera") {
+        pushToast(
+          "success",
+          "Photo captured!",
+          `Ready to extract — tap Take Photo again to snap another page.`
         );
       } else {
         pushToast("info", `Added ${incoming.length} file(s)`, incoming[0].name);
@@ -237,7 +243,7 @@ export default function UploadPage() {
           const blob = item.getAsFile();
           if (blob) {
             imageFiles.push(
-              new File([blob], makeClipboardFilename(blob.type || "image/png"), {
+              new File([blob], makeNamedImageFilename("clipboard", blob.type || "image/png"), {
                 type: blob.type || "image/png",
               })
             );
@@ -246,7 +252,7 @@ export default function UploadPage() {
       }
       if (imageFiles.length > 0) {
         e.preventDefault();
-        addFiles(imageFiles, true);
+        addFiles(imageFiles, "clipboard");
       }
     }
     window.addEventListener("paste", handlePaste);
@@ -279,7 +285,7 @@ export default function UploadPage() {
         if (imgType) {
           const blob = await ci.getType(imgType);
           imageFiles.push(
-            new File([blob], makeClipboardFilename(imgType), { type: imgType })
+            new File([blob], makeNamedImageFilename("clipboard", imgType), { type: imgType })
           );
         }
       }
@@ -291,7 +297,7 @@ export default function UploadPage() {
         );
         return;
       }
-      addFiles(imageFiles, true);
+      addFiles(imageFiles, "clipboard");
     } catch {
       pushToast(
         "info",
@@ -699,25 +705,58 @@ export default function UploadPage() {
             </div>
           </div>
 
-          {/* Step 2: Drop Zone + Clipboard Paste Button */}
+          {/* Step 2: Drop Zone + Camera Capture + Clipboard Paste */}
           <div className="space-y-3 pt-2 border-t border-slate-200/70 dark:border-slate-800">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
                 <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white text-[10px]">
                   2
                 </span>
-                Add Screenshots, Photos or PDF
+                Add Book Pages
               </div>
 
-              <button
-                type="button"
-                disabled={processing || preparing}
-                onClick={handlePasteButtonClick}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300/80 dark:border-emerald-700/80 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 px-3 py-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 active:scale-95 transition-all disabled:opacity-50"
-              >
-                <ClipboardPaste className="h-3.5 w-3.5" />
-                Paste Screenshot
-              </button>
+              <div className="flex items-center gap-2">
+                {/* Direct rear-camera photo capture (opens phone camera immediately) */}
+                <label
+                  className={`inline-flex items-center gap-1.5 rounded-xl border border-sky-300/80 dark:border-sky-700/80 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/60 px-3 py-1.5 text-[11px] font-bold text-sky-700 dark:text-sky-300 active:scale-95 transition-all cursor-pointer ${
+                    processing || preparing ? "opacity-50 pointer-events-none" : ""
+                  }`}
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  Take Photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    disabled={processing || preparing}
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files ?? []);
+                      if (files.length > 0) {
+                        const renamed = files.map(
+                          (f) =>
+                            new File([f], makeNamedImageFilename("camera", f.type || "image/jpeg"), {
+                              type: f.type || "image/jpeg",
+                            })
+                        );
+                        addFiles(renamed, "camera");
+                      }
+                      e.target.value = "";
+                    }}
+                    className="sr-only"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  disabled={processing || preparing}
+                  onClick={handlePasteButtonClick}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300/80 dark:border-emerald-700/80 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 px-3 py-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 active:scale-95 transition-all disabled:opacity-50"
+                >
+                  <ClipboardPaste className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Paste Screenshot</span>
+                  <span className="sm:hidden">Paste</span>
+                </button>
+              </div>
             </div>
 
             <label
@@ -729,7 +768,7 @@ export default function UploadPage() {
               onDrop={(e) => {
                 e.preventDefault();
                 setDragging(false);
-                addFiles(Array.from(e.dataTransfer.files), false);
+                addFiles(Array.from(e.dataTransfer.files), "file");
               }}
               className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-7 sm:p-9 text-center cursor-pointer transition-all ${
                 dragging
@@ -741,12 +780,9 @@ export default function UploadPage() {
                 <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
                   <UploadCloud className="h-5 w-5" />
                 </span>
-                <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-600 dark:text-sky-400 sm:hidden">
-                  <Camera className="h-5 w-5" />
-                </span>
               </div>
               <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                Drop files, tap to browse, or press Ctrl+V to paste
+                Drop files, tap to browse, take a photo, or press Ctrl+V
               </span>
               <span className="text-xs text-slate-500 mt-1">
                 Mixed Bengali (বাংলা) &amp; English · Images auto-compressed (~200–350 KB)
@@ -757,7 +793,7 @@ export default function UploadPage() {
                 multiple
                 disabled={processing || preparing}
                 onChange={(e) => {
-                  addFiles(Array.from(e.target.files ?? []), false);
+                  addFiles(Array.from(e.target.files ?? []), "file");
                   e.target.value = "";
                 }}
                 className="sr-only"
@@ -790,9 +826,14 @@ export default function UploadPage() {
                           {entry.file.name}
                         </div>
                         <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                          {entry.fromClipboard && (
+                          {entry.source === "clipboard" && (
                             <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400 font-semibold">
                               <ImageIcon className="h-3 w-3" /> Clipboard
+                            </span>
+                          )}
+                          {entry.source === "camera" && (
+                            <span className="inline-flex items-center gap-0.5 text-sky-600 dark:text-sky-400 font-semibold">
+                              <Camera className="h-3 w-3" /> Camera
                             </span>
                           )}
                           <span>{(entry.file.size / 1024 / 1024).toFixed(2)} MB</span>
