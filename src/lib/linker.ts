@@ -10,6 +10,7 @@ interface ExistingConceptRow {
   name_en: string;
   name_bn: string | null;
   aliases: string[];
+  category?: string;
 }
 
 export interface LinkerSummary {
@@ -62,7 +63,7 @@ export async function persistPageExtraction(
   // Load existing user concepts once for fast exact/alias lookups
   const { data: existingData } = await supabase
     .from("concepts")
-    .select("id, canonical_key, name_en, name_bn, aliases")
+    .select("id, canonical_key, name_en, name_bn, aliases, category")
     .eq("user_id", userId);
 
   const existingConcepts: ExistingConceptRow[] = (existingData ?? []) as ExistingConceptRow[];
@@ -143,15 +144,20 @@ export async function persistPageExtraction(
       });
 
       const best = Array.isArray(simRows) && simRows.length > 0 ? simRows[0] : null;
-      if (best && best.similarity >= AUTO_MERGE_SIMILARITY) {
-        matched = resolvedConceptById.get(best.id) ?? {
+      const bestExisting = best ? resolvedConceptById.get(best.id) : undefined;
+      // Never merge or suggest merging concepts with DIFFERENT categories (e.g., person Dharmapala vs dynasty Pala Dynasty)
+      const sameCategory =
+        !bestExisting?.category || !item.category || bestExisting.category === item.category;
+
+      if (best && sameCategory && best.similarity >= AUTO_MERGE_SIMILARITY) {
+        matched = bestExisting ?? {
           id: best.id,
           canonical_key: best.canonical_key,
           name_en: best.name_en,
           name_bn: best.name_bn,
           aliases: best.aliases ?? [],
         };
-      } else if (best && best.similarity >= SUGGEST_MERGE_SIMILARITY) {
+      } else if (best && sameCategory && best.similarity >= SUGGEST_MERGE_SIMILARITY) {
         suggestedPair = { id: best.id, similarity: Number(best.similarity) };
       }
     }

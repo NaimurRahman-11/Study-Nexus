@@ -15,6 +15,20 @@ export async function POST(request: NextRequest) {
     }
 
     const { suggestionId, action } = parsed.data;
+
+    if (action === "reject_all") {
+      await supabase
+        .from("merge_suggestions")
+        .update({ status: "rejected" })
+        .eq("user_id", user.id)
+        .eq("status", "pending");
+      return NextResponse.json({ status: "rejected_all" });
+    }
+
+    if (!suggestionId) {
+      return NextResponse.json({ error: "Missing suggestionId" }, { status: 400 });
+    }
+
     const { data: sugg } = await supabase
       .from("merge_suggestions")
       .select("*")

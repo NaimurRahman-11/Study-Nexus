@@ -140,7 +140,35 @@ export default function DashboardPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ suggestionId, action }),
       });
-      if (res.ok) await loadDashboard();
+      if (res.ok) {
+        try {
+          localStorage.removeItem("studynexus-dashboard-v1");
+        } catch {
+          // Ignore
+        }
+        await loadDashboard();
+      }
+    } finally {
+      setBusyMergeId(null);
+    }
+  }
+
+  async function handleDismissAllMerges() {
+    setBusyMergeId("__all__");
+    try {
+      const res = await fetch("/api/concepts/merge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reject_all" }),
+      });
+      if (res.ok) {
+        try {
+          localStorage.removeItem("studynexus-dashboard-v1");
+        } catch {
+          // Ignore
+        }
+        await loadDashboard();
+      }
     } finally {
       setBusyMergeId(null);
     }
@@ -260,12 +288,22 @@ export default function DashboardPage() {
             {/* Suggested Bilingual / Alias Merges */}
             {data.mergeSuggestions.length > 0 && (
               <div className="rounded-3xl border border-amber-300/70 dark:border-amber-700/60 bg-amber-50/80 dark:bg-amber-950/30 backdrop-blur p-5 space-y-3">
-                <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-bold text-sm">
-                  <GitMerge className="h-4 w-4" />
-                  Confirm Possible Cross-Subject Matches ({data.mergeSuggestions.length})
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-bold text-sm">
+                    <GitMerge className="h-4 w-4" />
+                    Possible Duplicate Aliases ({data.mergeSuggestions.length})
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyMergeId === "__all__"}
+                    onClick={handleDismissAllMerges}
+                    className="rounded-xl border border-amber-300 dark:border-amber-700 bg-white/80 dark:bg-slate-900/80 hover:bg-amber-100 px-3 py-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-200 disabled:opacity-50"
+                  >
+                    Dismiss All
+                  </button>
                 </div>
                 <p className="text-xs text-amber-800/85 dark:text-amber-300/80">
-                  These concepts look similar across spellings or languages (e.g., &ldquo;Paul Dynasty&rdquo; vs &ldquo;পাল বংশ&rdquo;). Merging connects all their facts together.
+                  Only click <strong>Merge</strong> if both sides are the <strong>exact same entity</strong> (e.g., &ldquo;Pala Dynasty&rdquo; vs &ldquo;Paul Dynasty&rdquo;). Click <strong>Different</strong> for separate people, poets, or places!
                 </p>
                 <div className="space-y-2.5">
                   {data.mergeSuggestions.map((s) => (

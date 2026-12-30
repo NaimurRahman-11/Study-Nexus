@@ -61,8 +61,8 @@ export const ConceptPatchSchema = z.object({
 });
 
 export const MergeActionSchema = z.object({
-  suggestionId: z.string().uuid(),
-  action: z.enum(["accept", "reject"]),
+  suggestionId: z.string().uuid().optional(),
+  action: z.enum(["accept", "reject", "reject_all"]),
 });
 
 export const CreateSubjectSchema = z.object({

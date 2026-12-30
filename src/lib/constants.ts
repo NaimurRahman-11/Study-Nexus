@@ -51,8 +51,10 @@ export const CATEGORY_LABELS: Record<ConceptCategory, string> = {
 export const CONFIDENCE_LEVELS = ["unseen", "learning", "mastered"] as const;
 export type ConfidenceLevel = (typeof CONFIDENCE_LEVELS)[number];
 
-// Vector similarity thresholds for cross-subject & bilingual concept linking
-export const AUTO_MERGE_SIMILARITY = 0.86;
-export const SUGGEST_MERGE_SIMILARITY = 0.78;
+// Strict vector similarity thresholds for entity deduplication (same entity/spelling only).
+// Note: gemini-embedding-001 scores two DIFFERENT Bengali scholars/places at ~0.84-0.87 simply
+// because they share a domain, so thresholds must stay strict to prevent false merges!
+export const AUTO_MERGE_SIMILARITY = 0.96;
+export const SUGGEST_MERGE_SIMILARITY = 0.91;
 export const EMBEDDING_DIMENSIONS = 768;
 export const STORAGE_BUCKET = "study-sources";
