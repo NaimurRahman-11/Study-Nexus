@@ -5,7 +5,7 @@ A personal, mobile-friendly web app for government job exam preparation (BCS, Ba
 ## 100% Free Stack (\$0)
 - **Hosting & API:** Vercel Hobby (\$0)
 - **Database + Vectors + Storage + Auth:** Supabase Free Tier (\$0 — 500 MB DB with `pgvector`, 1 GB Storage)
-- **AI OCR, Linking & Embeddings:** Google Gemini API via Google AI Studio Free Tier (\$0 — `gemini-2.5-flash` + `gemini-embedding-001` at 768 dims)
+- **AI OCR, Linking & Embeddings:** Google Gemini API via Google AI Studio Free Tier (\$0 — `gemini-3.5-flash-lite` + `gemini-embedding-001` at 768 dims)
 
 ## Quick Setup (5 minutes)
 
