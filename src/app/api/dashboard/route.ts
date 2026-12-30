@@ -16,7 +16,6 @@ export async function GET() {
       { data: concepts },
       { data: fcRows },
       { data: links },
-      { data: suggestions },
       { data: recentPages },
     ] = await Promise.all([
       supabase.from("books").select("id", { count: "exact", head: true }).eq("user_id", user.id),
@@ -40,13 +39,6 @@ export async function GET() {
         .eq("user_id", user.id)
         .eq("status", "confirmed"),
       supabase
-        .from("merge_suggestions")
-        .select("id, similarity, status, concept_a_id, concept_b_id")
-        .eq("user_id", user.id)
-        .eq("status", "pending")
-        .order("similarity", { ascending: false })
-        .limit(10),
-      supabase
         .from("source_pages")
         .select("id, page_number, status, error_message, created_at, book:books!inner(id, title, subject:subjects!inner(id, name, color))")
         .eq("user_id", user.id)
@@ -55,7 +47,6 @@ export async function GET() {
     ]);
 
     const subjectById = new Map(subjects.map((s) => [s.id, s]));
-    const conceptById = new Map((concepts ?? []).map((c) => [c.id, c]));
 
     const conceptSubjects = new Map<string, Set<string>>();
     const conceptFacts = new Map<string, number>();
@@ -99,16 +90,6 @@ export async function GET() {
       return false;
     }).length;
 
-    const hydratedSuggestions = (suggestions ?? [])
-      .map((s) => ({
-        id: s.id,
-        similarity: s.similarity,
-        status: s.status,
-        concept_a: conceptById.get(s.concept_a_id),
-        concept_b: conceptById.get(s.concept_b_id),
-      }))
-      .filter((s) => s.concept_a && s.concept_b);
-
     return NextResponse.json(
       {
         stats: {
@@ -121,7 +102,6 @@ export async function GET() {
         },
         subjects,
         topConnected,
-        mergeSuggestions: hydratedSuggestions,
         recentPages: recentPages ?? [],
       },
       {

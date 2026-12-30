@@ -6,18 +6,15 @@ import { useEffect, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
-  Check,
   FileText,
-  GitMerge,
   Network,
   Sparkles,
   UploadCloud,
-  X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { formatBilingualLabel } from "@/lib/normalize";
 import { formatRelativeDate } from "@/lib/utils";
-import type { ConceptSummary, MergeSuggestionItem, Subject } from "@/lib/types";
+import type { ConceptSummary, Subject } from "@/lib/types";
 
 interface DashboardData {
   stats: {
@@ -30,7 +27,6 @@ interface DashboardData {
   };
   subjects: Subject[];
   topConnected: ConceptSummary[];
-  mergeSuggestions: MergeSuggestionItem[];
   recentPages: Array<{
     id: string;
     page_number: number;
@@ -62,26 +58,6 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [busyMergeId, setBusyMergeId] = useState<string | null>(null);
-
-  async function loadDashboard() {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/dashboard");
-      if (res.status === 401) {
-        router.push("/login");
-        return;
-      }
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to load dashboard");
-      setData(json);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load dashboard");
-    } finally {
-      setLoading(false);
-    }
-  }
 
   useEffect(() => {
     let cancelled = false;
@@ -131,48 +107,6 @@ export default function DashboardPage() {
       cancelled = true;
     };
   }, [router]);
-
-  async function handleMergeAction(suggestionId: string, action: "accept" | "reject") {
-    setBusyMergeId(suggestionId);
-    try {
-      const res = await fetch("/api/concepts/merge", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ suggestionId, action }),
-      });
-      if (res.ok) {
-        try {
-          localStorage.removeItem("studynexus-dashboard-v1");
-        } catch {
-          // Ignore
-        }
-        await loadDashboard();
-      }
-    } finally {
-      setBusyMergeId(null);
-    }
-  }
-
-  async function handleDismissAllMerges() {
-    setBusyMergeId("__all__");
-    try {
-      const res = await fetch("/api/concepts/merge", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "reject_all" }),
-      });
-      if (res.ok) {
-        try {
-          localStorage.removeItem("studynexus-dashboard-v1");
-        } catch {
-          // Ignore
-        }
-        await loadDashboard();
-      }
-    } finally {
-      setBusyMergeId(null);
-    }
-  }
 
   return (
     <AppShell>
@@ -284,68 +218,6 @@ export default function DashboardPage() {
                 );
               })}
             </div>
-
-            {/* Suggested Bilingual / Alias Merges */}
-            {data.mergeSuggestions.length > 0 && (
-              <div className="rounded-3xl border border-amber-300/70 dark:border-amber-700/60 bg-amber-50/80 dark:bg-amber-950/30 backdrop-blur p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-bold text-sm">
-                    <GitMerge className="h-4 w-4" />
-                    Possible Duplicate Aliases ({data.mergeSuggestions.length})
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busyMergeId === "__all__"}
-                    onClick={handleDismissAllMerges}
-                    className="rounded-xl border border-amber-300 dark:border-amber-700 bg-white/80 dark:bg-slate-900/80 hover:bg-amber-100 px-3 py-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-200 disabled:opacity-50"
-                  >
-                    Dismiss All
-                  </button>
-                </div>
-                <p className="text-xs text-amber-800/85 dark:text-amber-300/80">
-                  Only click <strong>Merge</strong> if both sides are the <strong>exact same entity</strong> (e.g., &ldquo;Pala Dynasty&rdquo; vs &ldquo;Paul Dynasty&rdquo;). Click <strong>Different</strong> for separate people, poets, or places!
-                </p>
-                <div className="space-y-2.5">
-                  {data.mergeSuggestions.map((s) => (
-                    <div
-                      key={s.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-amber-200/80 dark:border-amber-900/60 p-3.5 shadow-xs"
-                    >
-                      <div className="text-sm flex flex-wrap items-center gap-1.5">
-                        <span className="font-semibold text-slate-900 dark:text-white">
-                          {formatBilingualLabel(s.concept_a.name_en, s.concept_a.name_bn)}
-                        </span>
-                        <span className="text-slate-400">↔</span>
-                        <span className="font-semibold text-slate-900 dark:text-white">
-                          {formatBilingualLabel(s.concept_b.name_en, s.concept_b.name_bn)}
-                        </span>
-                        <span className="rounded-full bg-amber-100 dark:bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
-                          {Math.round(s.similarity * 100)}% match
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          disabled={busyMergeId === s.id}
-                          onClick={() => handleMergeAction(s.id, "accept")}
-                          className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-semibold active:scale-95 transition-all disabled:opacity-50"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                          Merge
-                        </button>
-                        <button
-                          disabled={busyMergeId === s.id}
-                          onClick={() => handleMergeAction(s.id, "reject")}
-                          className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all disabled:opacity-50"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          Different
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
 
             {/* Main Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">

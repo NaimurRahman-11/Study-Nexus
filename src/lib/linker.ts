@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { AUTO_MERGE_SIMILARITY, SUGGEST_MERGE_SIMILARITY } from "./constants";
+import { AUTO_MERGE_SIMILARITY } from "./constants";
 import { embedTexts } from "./gemini";
 import { mergeUniqueAliases, normalizeCanonicalKey, toPgVectorLiteral } from "./normalize";
 import type { PageExtraction } from "./schemas";
@@ -29,10 +29,6 @@ function buildConceptEmbeddingText(
 ): string {
   const parts = [nameEn, nameBn ?? "", ...aliases].map((s) => s.trim()).filter(Boolean);
   return Array.from(new Set(parts)).join(" | ");
-}
-
-function orderedPair(a: string, b: string): [string, string] {
-  return a < b ? [a, b] : [b, a];
 }
 
 export async function persistPageExtraction(
@@ -132,14 +128,12 @@ export async function persistPageExtraction(
       }
     }
 
-    let suggestedPair: { id: string; similarity: number } | null = null;
-
     // 2. Semantic match via pgvector RPC if no exact match
     if (!matched && emb && emb.length > 0) {
       const { data: simRows } = await supabase.rpc("match_concepts", {
         p_user_id: userId,
         p_embedding: toPgVectorLiteral(emb),
-        p_threshold: SUGGEST_MERGE_SIMILARITY,
+        p_threshold: AUTO_MERGE_SIMILARITY,
         p_limit: 3,
       });
 
@@ -157,9 +151,8 @@ export async function persistPageExtraction(
           name_bn: best.name_bn,
           aliases: best.aliases ?? [],
         };
-      } else if (best && sameCategory && best.similarity >= SUGGEST_MERGE_SIMILARITY) {
-        suggestedPair = { id: best.id, similarity: Number(best.similarity) };
       }
+      // Ambiguous matches are left separate cleanly — never interrupt the user with manual merge chores.
     }
 
     if (matched) {
@@ -223,21 +216,6 @@ export async function persistPageExtraction(
       byKey.set(key, row);
       if (row.name_bn) byKey.set(normalizeCanonicalKey(row.name_bn), row);
       summary.conceptsCreated += 1;
-
-      if (suggestedPair && suggestedPair.id !== row.id) {
-        const [a, b] = orderedPair(row.id, suggestedPair.id);
-        const { error: suggErr } = await supabase.from("merge_suggestions").upsert(
-          {
-            user_id: userId,
-            concept_a_id: a,
-            concept_b_id: b,
-            similarity: suggestedPair.similarity,
-            status: "pending",
-          },
-          { onConflict: "user_id,concept_a_id,concept_b_id", ignoreDuplicates: true }
-        );
-        if (!suggErr) summary.mergeSuggestionsCreated += 1;
-      }
     }
   }
 
