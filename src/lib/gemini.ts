@@ -296,7 +296,7 @@ export async function synthesizeRevisionNote(
     ``,
     `CRITICAL Style Rules:`,
     `- Write smooth, calm, **book-like paragraphs** (2–3 themed ## sections). NO choppy bullet lists and NO redundant "At a Glance" paragraph repeating the same facts twice!`,
-    `- **Bold** ONLY the most critical exam terms, dates, names, or rules (not whole sentences).`,
+    `- **Competitive Exam Priority (VERY IMPORTANT):** Think like a BCS / Bangladesh government-job exam specialist. Identify the **most frequently tested exam lines** (e.g., earliest/first/largest/oldest, exact years & centuries, founders, alternate names/titles, exact definitions, grammatical rules/exceptions, constitutional articles, key numbers). **Bold that entire high-yield sentence or key phrase** so the reader can revise the whole topic in seconds by scanning bold lines!`,
     `- Keep Bengali terms in Bengali and English terms in English.`,
     `- Place ONLY tiny footnote markers like [^1] or [^2] at the end of sentences (do NOT write long book/subject names inline inside paragraphs!).`,
     `- At the very bottom, add a single line: \`SOURCES:\` followed by the numbered legend exactly as given below:`,
