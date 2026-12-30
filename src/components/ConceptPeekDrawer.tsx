@@ -16,7 +16,7 @@ import {
 import { MarkdownNote, type LinkableConcept } from "@/components/MarkdownNote";
 import type { PreviewSource } from "@/components/SourcePreviewDrawer";
 import { CATEGORY_LABELS } from "@/lib/constants";
-import { formatBilingualLabel } from "@/lib/normalize";
+import { filterLinkTerms, formatBilingualLabel, isHighValueLinkEntity } from "@/lib/normalize";
 import type { FactWithSource, RevisionPayload } from "@/lib/types";
 
 export interface PeekEntry {
@@ -159,18 +159,28 @@ export function ConceptPeekDrawer({
   const activeError = loading ? null : error;
 
   const innerLinkables: LinkableConcept[] = activePayload
-    ? [
-        ...allLinkableConcepts,
-        ...activePayload.connectedConcepts.map((c) => ({
+    ? activePayload.connectedConcepts
+        .filter(
+          (c) =>
+            c.concept.id !== active.id &&
+            isHighValueLinkEntity(
+              c.concept.category,
+              c.concept.name_en,
+              c.concept.name_bn,
+              c.is_cross_subject
+            )
+        )
+        .slice(0, 10)
+        .map((c) => ({
           id: c.concept.id,
           label: formatBilingualLabel(c.concept.name_en, c.concept.name_bn),
-          terms: [
+          terms: filterLinkTerms([
             c.concept.name_en,
-            ...(c.concept.name_bn ? [c.concept.name_bn] : []),
+            c.concept.name_bn,
             ...(c.concept.aliases ?? []),
-          ],
-        })),
-      ].filter((c) => c.id !== active.id)
+          ]),
+        }))
+        .filter((c) => c.terms.length > 0)
     : allLinkableConcepts;
 
   const handleOpenFact = (fact: FactWithSource) => {
@@ -399,26 +409,23 @@ export function ConceptPeekDrawer({
                 </div>
               )}
 
-              {/* Keep Exploring inside the SAME Breadcrumb Stack */}
-              {activePayload.connectedConcepts.length > 0 && (
+              {/* Keep Exploring — only high-value related entities (People, Dynasties, Texts, Places) */}
+              {innerLinkables.length > 0 && (
                 <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800 space-y-2.5">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Related Topics (opens here with Back)
+                    Related Key Entities (opens here with Back)
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {activePayload.connectedConcepts.map((c) => {
-                      const label = formatBilingualLabel(c.concept.name_en, c.concept.name_bn);
-                      return (
-                        <button
-                          key={c.concept.id}
-                          type="button"
-                          onClick={() => onPushConcept(c.concept.id, label)}
-                          className="inline-flex items-center gap-1 rounded-full border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/60 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 transition-colors"
-                        >
-                          {c.concept.name_bn || c.concept.name_en}
-                        </button>
-                      );
-                    })}
+                    {innerLinkables.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => onPushConcept(c.id, c.label)}
+                        className="inline-flex items-center gap-1 rounded-full border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/60 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 transition-colors"
+                      >
+                        {c.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
               )}

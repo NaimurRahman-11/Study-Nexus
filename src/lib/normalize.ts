@@ -2,7 +2,7 @@
  * Pure normalization & vector helpers (unit-testable with zero external deps).
  */
 
-const PUNCT_REGEX = /[^\p{L}\p{N}\s]+/gu;
+const PUNCT_REGEX = /[^\p{L}\p{M}\p{N}\s]+/gu;
 const MULTI_SPACE = /\s+/g;
 
 /**
@@ -99,4 +99,79 @@ export function formatBilingualLabel(nameEn: string, nameBn?: string | null): st
  */
 export function formatRelationLabel(label: string): string {
   return label.replace(/[_-]+/g, " ").trim();
+}
+
+const HIGH_VALUE_CATEGORIES = new Set(["dynasty", "person", "text", "place", "event"]);
+
+const GENERIC_NOISE_TERMS = new Set([
+  "concept",
+  "topic",
+  "language",
+  "grammar",
+  "literature",
+  "history",
+  "period",
+  "rule",
+  "example",
+  "definition",
+  "feature",
+  "importance",
+  "system",
+  "society",
+  "culture",
+  "education",
+  "bengali",
+  "bangla",
+  "english",
+  "bangladesh",
+  "বাংলা",
+  "ইংরেজি",
+  "বাংলাদেশ",
+  "ভাষা",
+  "সাহিত্য",
+  "ব্যাকরণ",
+  "ইতিহাস",
+  "যুগ",
+  "নিয়ম",
+  "বৈশিষ্ট্য",
+  "উদাহরণ",
+  "গুরুত্ব",
+  "সংজ্ঞা",
+]);
+
+/**
+ * Keeps only meaningful, examinable entities worth turning into interactive clickable links
+ * (e.g., Haraprasad Shastri, Pala Dynasty, Charyapad, Nepal) — never generic filler words.
+ */
+export function isHighValueLinkEntity(
+  category: string,
+  nameEn: string,
+  nameBn?: string | null,
+  isCrossSubject = false
+): boolean {
+  const enKey = normalizeCanonicalKey(nameEn);
+  const bnKey = nameBn ? normalizeCanonicalKey(nameBn) : "";
+  if (GENERIC_NOISE_TERMS.has(enKey) || (bnKey && GENERIC_NOISE_TERMS.has(bnKey))) {
+    return false;
+  }
+  if (enKey.length < 3 && bnKey.length < 3) return false;
+  return HIGH_VALUE_CATEGORIES.has(category) || isCrossSubject;
+}
+
+/**
+ * Cleans individual alias/name terms before prose linking so short fragments
+ * (like "পাল" matching inside "পালন" or "নেপাল") never create noisy false links.
+ */
+export function filterLinkTerms(terms: Array<string | null | undefined>): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of terms) {
+    if (!raw) continue;
+    const t = raw.normalize("NFC").trim();
+    const key = normalizeCanonicalKey(t);
+    if (!key || key.length < 3 || GENERIC_NOISE_TERMS.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+  }
+  return out;
 }

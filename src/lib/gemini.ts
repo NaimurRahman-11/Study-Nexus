@@ -146,14 +146,15 @@ export async function extractPageKnowledge(
     syllabusHints.length > 0
       ? `Official BCS Syllabus Topics for this subject (pick the BEST matching "syllabus_section" and "syllabus_topic" for each fact):\n- ${syllabusHints.join("\n- ")}`
       : "",
-    `Rules:`,
-    `1. Keep every fact's "statement" in the ORIGINAL language of the book page (Bengali stays Bengali, English stays English).`,
-    `2. Always give every concept a canonical English "name_en", a Bengali "name_bn" (when relevant), and common alternate spellings/transliterations in "aliases" (e.g., for পাল বংশ include "Pala Dynasty", "Paul Dynasty", "Pala Empire").`,
-    `3. Extract atomic, exam-ready facts (dates, rulers, authors, discoveries, places, rules, key numbers). Avoid filler text or headers/footers.`,
-    `4. For each fact, provide "bbox": [ymin, xmin, ymax, xmax] (integers 0-1000) tightly boxing the EXACT sentence or line on the image where the fact comes from, so we can highlight it in yellow!`,
-    `5. Explicitly extract cross-subject relations (e.g., Charyapad -> discovered_in -> Nepal, Charyapad -> written_during -> Pala Dynasty).`,
-    `6. Every primary_concept_en, related_concepts_en, source_en, and target_en must match a name_en listed in concepts[].`,
-    `7. Return ONLY valid JSON matching the schema.`,
+    `STRICT Quality Rules (CRITICAL — avoid junk!):`,
+    `1. Keep every fact's "statement" crisp, concrete, and exam-tested, in the ORIGINAL language of the book page (Bangla stays Bangla, English stays English).`,
+    `2. SKIP vague filler commentary (e.g., "It is very important in Bangla literature", "Many scholars discussed it"). Extract ONLY concrete examinable facts: WHO (founder, author, discoverer, ruler), WHEN (exact year, century, period), WHERE (place, library, capital, institution), CONTRIBUTIONS/WORKS, RULES/EXCEPTIONS, NUMBERS, and ALTERNATE NAMES.`,
+    `3. ONLY create concepts[] for reusable, specific, examinable NAMED ENTITIES that could realistically link to another book/subject: specific People (e.g. "Haraprasad Shastri"), Dynasties/Eras (e.g. "Pala Dynasty"), Literary Works/Texts/Documents (e.g. "Charyapad", "Constitution of Bangladesh"), Places/Institutions (e.g. "Nepal", "Somapura Mahavihara"), Events/Movements (e.g. "Language Movement 1952"), or specific Named Topics (e.g. "Shondhi", "Sadhu Riti"). DO NOT create concepts for generic words like "Bangla", "Literature", "Grammar", "Rule", "Example", "Importance", "Language", "Period", "Formal Usage", or "Society".`,
+    `4. Always give every concept a canonical English "name_en", a Bengali "name_bn" (when relevant), and common alternate spellings/transliterations in "aliases" (e.g., for পাল বংশ include "Pala Dynasty", "Paul Dynasty", "Pala Empire").`,
+    `5. For each fact, provide "bbox": [ymin, xmin, ymax, xmax] (integers 0-1000) tightly boxing the EXACT sentence or line on the image where the fact comes from, so we can highlight it in yellow.`,
+    `6. Emit meaningful cross-subject relations[] (e.g., Charyapad -> discovered_by -> Haraprasad Shastri, Charyapad -> discovered_in -> Nepal, Charyapad -> written_during -> Pala Dynasty).`,
+    `7. Every primary_concept_en, related_concepts_en, source_en, and target_en must match a name_en listed in concepts[].`,
+    `8. Return ONLY valid JSON matching the schema.`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -283,25 +284,29 @@ export async function synthesizeRevisionNote(
 
   const prompt = [
     existingNote
-      ? `You are ENRICHING an existing textbook-style study chapter for a BCS exam candidate. Keep the existing clean structure and prose, eliminate ANY repeated/duplicate facts, and smoothly weave ONLY genuinely new facts into the right paragraphs.`
-      : `You are writing a clean, calm, textbook-style **study chapter** for a BCS exam candidate.`,
+      ? `You are ENRICHING an existing high-yield BCS hand-note. Keep its clean structure, REMOVE any vague filler or duplicate facts, and smoothly integrate ONLY genuinely new concrete exam facts.`
+      : `You are an expert BCS mentor writing a **high-yield, interactive hand-note** (NOT a generic essay!).`,
     `Topic: ${concept.name_bn ? `${concept.name_bn} (${concept.name_en})` : concept.name_en}`,
-    existingNote ? `\nExisting Chapter (preserve & enrich, do not duplicate):\n${existingNote}\n` : "",
+    existingNote ? `\nExisting Hand-Note (preserve & enrich — no duplicates, no fluff):\n${existingNote}\n` : "",
     ``,
     `Unique Notes Collected From Uploaded Books:`,
     factLines.length ? factLines.join("\n") : "(none)",
     ``,
-    `Brief Connected Context (for subtle mention only — do NOT bloat):`,
+    `Connected High-Value Context (only include if genuinely relevant to exams):`,
     connectedLines.length ? connectedLines.join("\n") : "(none)",
     ``,
-    `CRITICAL Style Rules:`,
-    `- Write smooth, calm, **book-like paragraphs** (2–3 themed ## sections). NO choppy bullet lists and NO redundant "At a Glance" paragraph repeating the same facts twice!`,
-    `- **Competitive Exam Priority (VERY IMPORTANT):** Think like a BCS / Bangladesh government-job exam specialist. Identify the **most frequently tested exam lines** (e.g., earliest/first/largest/oldest, exact years & centuries, founders, alternate names/titles, exact definitions, grammatical rules/exceptions, constitutional articles, key numbers). **Bold that entire high-yield sentence or key phrase** so the reader can revise the whole topic in seconds by scanning bold lines!`,
+    `STRICT Hand-Note Rules:`,
+    `- **Zero fluff:** NEVER write filler sentences like "এর গুরুত্ব অপরিসীম" or "plays an important role". Every single line MUST contain a concrete exam fact.`,
+    `- Structure clearly:`,
+    `  1. **## Overview** — 1–2 crisp sentences capturing the core definition + why it matters for exams.`,
+    `  2. **## Key Exam Facts** — short labeled bullets (e.g., **আবিষ্কার / Discovery:**, **আবিষ্কারক / Discoverer:**, **সময়কাল / Period:**, **কর্মস্থল / অবদান / Contributions:**, **বৈশিষ্ট্য / Rules:**, **ব্যতিক্রম / Exam Trap:**) depending on what facts exist in the source notes.`,
+    `  3. **## Cross-Subject Connections** — ONLY if truly connected to another subject/era/person (e.g., connecting Charyapad to Pala Dynasty in Bangladesh Affairs or Haraprasad Shastri's contributions). Omit this section if none exist.`,
+    `- **Bold** the exact exam-tested answers (years, founders, discoverers, alternate names, numbers, rules).`,
     `- Keep Bengali terms in Bengali and English terms in English.`,
-    `- Place ONLY tiny footnote markers like [^1] or [^2] at the end of sentences (do NOT write long book/subject names inline inside paragraphs!).`,
-    `- At the very bottom, add a single line: \`SOURCES:\` followed by the numbered legend exactly as given below:`,
+    `- Put ONLY tiny footnote markers like [^1] or [^2] at the end of facts (never long book names inline).`,
+    `- At the very bottom, include \`SOURCES:\` followed by the numbered legend:`,
     sourceLegend.join("\n"),
-    `- Do NOT invent any facts not present in the provided notes.`,
+    `- Do NOT invent or assume facts missing from the notes above.`,
   ]
     .filter((line) => line !== undefined)
     .join("\n");

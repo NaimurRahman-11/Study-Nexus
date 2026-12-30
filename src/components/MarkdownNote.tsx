@@ -28,26 +28,31 @@ function parseSourceEntry(raw: string): { bookTitle: string; pageNumber: number 
   return { bookTitle: bookPart, pageNumber };
 }
 
+const WORD_CHAR_REGEX = /[\p{L}\p{M}\p{N}]/u;
+
 /**
- * Splits a text run to turn any known saved concept words (e.g. "রবীন্দ্রনাথ ঠাকুর", "Pala Dynasty")
- * into subtle Wikipedia-style clickable links that open the Breadcrumb Peek Stack Drawer.
+ * Splits a text run to turn ONLY meaningful, high-value saved entities
+ * (e.g. "হরপ্রসাদ শাস্ত্রী", "Pala Dynasty") into subtle clickable peek links.
+ * - Uses Unicode word boundaries so "পাল" never matches inside "পালন" or "নেপাল".
+ * - Links only the FIRST occurrence of each concept inside the chapter so prose stays calm.
  */
 function linkifyConcepts(
   text: string,
   linkable: LinkableConcept[],
-  onConceptClick?: (conceptId: string, label: string) => void,
+  onConceptClick: ((conceptId: string, label: string) => void) | undefined,
+  alreadyLinkedIds: Set<string>,
   keyBase = "lc"
 ): React.ReactNode[] {
   if (!onConceptClick || linkable.length === 0 || !text) {
     return [text];
   }
 
-  // Build longest-first term lookup so "পাল বংশ" matches before "পাল"
   const termMap = new Map<string, LinkableConcept>();
   for (const c of linkable) {
+    if (alreadyLinkedIds.has(c.id)) continue;
     for (const t of c.terms) {
       const trimmed = t.trim();
-      if (trimmed.length >= 2) {
+      if (trimmed.length >= 3) {
         termMap.set(trimmed.toLowerCase(), c);
       }
     }
@@ -57,24 +62,52 @@ function linkifyConcepts(
   if (terms.length === 0) return [text];
 
   const escaped = terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const regex = new RegExp(`(${escaped.join("|")})`, "gi");
-  const parts = text.split(regex);
+  const regex = new RegExp(`(${escaped.join("|")})`, "giu");
 
-  return parts.map((part, idx) => {
-    const hit = termMap.get(part.toLowerCase());
-    if (!hit) return <React.Fragment key={`${keyBase}-${idx}`}>{part}</React.Fragment>;
-    return (
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  let hitCount = 0;
+
+  while ((match = regex.exec(text)) !== null) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const prevChar = start > 0 ? text[start - 1] : "";
+    const nextChar = end < text.length ? text[end] : "";
+
+    // Enforce Unicode word boundaries so short tokens never match mid-word
+    if (WORD_CHAR_REGEX.test(prevChar) || WORD_CHAR_REGEX.test(nextChar)) {
+      continue;
+    }
+
+    const hit = termMap.get(match[0].toLowerCase());
+    if (!hit || alreadyLinkedIds.has(hit.id)) {
+      continue;
+    }
+
+    if (start > cursor) {
+      nodes.push(text.slice(cursor, start));
+    }
+
+    alreadyLinkedIds.add(hit.id);
+    nodes.push(
       <button
-        key={`${keyBase}-${idx}`}
+        key={`${keyBase}-${hitCount++}`}
         type="button"
         onClick={() => onConceptClick(hit.id, hit.label)}
         title={`Quick peek: ${hit.label}`}
-        className="inline font-semibold text-emerald-700 dark:text-emerald-300 underline decoration-emerald-400/70 decoration-dotted decoration-2 underline-offset-4 hover:bg-emerald-500/15 hover:decoration-solid rounded px-0.5 transition-colors cursor-pointer"
+        className="inline font-semibold text-emerald-700 dark:text-emerald-300 underline decoration-emerald-400/75 decoration-dotted decoration-2 underline-offset-4 hover:bg-emerald-500/15 hover:decoration-solid rounded px-0.5 transition-colors cursor-pointer"
       >
-        {part}
+        {match[0]}
       </button>
     );
-  });
+    cursor = end;
+  }
+
+  if (cursor < text.length) {
+    nodes.push(text.slice(cursor));
+  }
+  return nodes.length > 0 ? nodes : [text];
 }
 
 /**
@@ -166,6 +199,8 @@ export function MarkdownNote({
     [sources]
   );
 
+  const alreadyLinkedIds = new Set<string>();
+
   const renderInline = (text: string, lineKey: string): React.ReactNode[] => {
     const tokens = text.split(/(\*\*[^*]+\*\*|§§FN:\d+§§)/g);
     return tokens.map((tok, idx) => {
@@ -176,7 +211,7 @@ export function MarkdownNote({
             key={`${lineKey}-${idx}`}
             className="font-bold text-slate-950 dark:text-white"
           >
-            {linkifyConcepts(inner, linkableConcepts, onConceptClick, `${lineKey}-b${idx}`)}
+            {linkifyConcepts(inner, linkableConcepts, onConceptClick, alreadyLinkedIds, `${lineKey}-b${idx}`)}
           </strong>
         );
       }
@@ -205,7 +240,7 @@ export function MarkdownNote({
       }
       return (
         <React.Fragment key={`${lineKey}-${idx}`}>
-          {linkifyConcepts(tok, linkableConcepts, onConceptClick, `${lineKey}-t${idx}`)}
+          {linkifyConcepts(tok, linkableConcepts, onConceptClick, alreadyLinkedIds, `${lineKey}-t${idx}`)}
         </React.Fragment>
       );
     });

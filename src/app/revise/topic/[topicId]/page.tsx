@@ -20,8 +20,8 @@ import {
   SourcePreviewDrawer,
   type PreviewSource,
 } from "@/components/SourcePreviewDrawer";
-import { formatBilingualLabel } from "@/lib/normalize";
-import type { ConceptSummary, FactWithSource, Subject } from "@/lib/types";
+import { filterLinkTerms, formatBilingualLabel, isHighValueLinkEntity } from "@/lib/normalize";
+import type { FactWithSource, Subject } from "@/lib/types";
 
 interface TopicPayload {
   topic: { id: string; title_en: string; title_bn?: string };
@@ -94,28 +94,26 @@ export default function TopicHandNotePage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      fetch(`/api/syllabus/${topicId}`).then((r) =>
-        r.json().then((json) => ({ ok: r.ok, json }))
-      ),
-      fetch(`/api/concepts`).then((r) => (r.ok ? r.json() : { concepts: [] })),
-    ])
-      .then(([{ ok, json }, cJson]) => {
+    fetch(`/api/syllabus/${topicId}`)
+      .then((r) => r.json().then((json) => ({ ok: r.ok, json })))
+      .then(({ ok, json }) => {
         if (cancelled) return;
         if (!ok) throw new Error(json.error || "Failed to load topic hand-note.");
         setData(json);
-        const list: LinkableConcept[] = ((cJson.concepts ?? []) as ConceptSummary[]).map(
-          (c) => ({
+
+        // Curate ONLY high-value related entities (People, Dynasties, Texts, Places, Events)
+        const curated: LinkableConcept[] = (
+          (json.relatedConcepts ?? []) as TopicPayload["relatedConcepts"]
+        )
+          .filter((c) => isHighValueLinkEntity(c.category, c.name_en, c.name_bn, false))
+          .slice(0, 12)
+          .map((c) => ({
             id: c.id,
             label: formatBilingualLabel(c.name_en, c.name_bn),
-            terms: [
-              c.name_en,
-              ...(c.name_bn ? [c.name_bn] : []),
-              ...(c.aliases ?? []),
-            ],
-          })
-        );
-        setAllLinkables(list);
+            terms: filterLinkTerms([c.name_en, c.name_bn]),
+          }))
+          .filter((c) => c.terms.length > 0);
+        setAllLinkables(curated);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Error loading topic.");
@@ -318,25 +316,22 @@ export default function TopicHandNotePage() {
                   onOpenSource={setPreview}
                 />
 
-                {data.relatedConcepts.length > 0 && (
+                {allLinkables.length > 0 && (
                   <div className="mt-6 pt-5 border-t border-slate-200/80 dark:border-slate-800 space-y-2.5">
                     <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                      Connected Topics (tap to quick-peek without leaving)
+                      Key Linked Entities (tap to quick-peek)
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {data.relatedConcepts.map((c) => {
-                        const label = formatBilingualLabel(c.name_en, c.name_bn);
-                        return (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onClick={() => openPeek(c.id, label)}
-                            className="rounded-full border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/60 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 transition-colors"
-                          >
-                            {c.name_bn || c.name_en}
-                          </button>
-                        );
-                      })}
+                      {allLinkables.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => openPeek(c.id, c.label)}
+                          className="rounded-full border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/60 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 transition-colors"
+                        >
+                          {c.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 )}

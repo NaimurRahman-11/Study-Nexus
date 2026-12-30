@@ -28,8 +28,8 @@ import {
   type PreviewSource,
 } from "@/components/SourcePreviewDrawer";
 import { CATEGORY_LABELS, CONFIDENCE_LEVELS, type ConfidenceLevel } from "@/lib/constants";
-import { formatBilingualLabel } from "@/lib/normalize";
-import type { ConceptSummary, ConnectedConceptItem, FactWithSource, RevisionPayload } from "@/lib/types";
+import { filterLinkTerms, formatBilingualLabel, isHighValueLinkEntity } from "@/lib/normalize";
+import type { ConnectedConceptItem, FactWithSource, RevisionPayload } from "@/lib/types";
 
 type RailFilter = "all" | "cross" | "person" | "other";
 
@@ -54,30 +54,37 @@ export default function ConceptRevisionPage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      fetch(`/api/concepts/${conceptId}`).then((res) =>
-        res.json().then((json) => ({ ok: res.ok, json }))
-      ),
-      fetch(`/api/concepts`).then((res) => (res.ok ? res.json() : { concepts: [] })),
-    ])
-      .then(([{ ok, json }, allJson]) => {
+    fetch(`/api/concepts/${conceptId}`)
+      .then((res) => res.json().then((json) => ({ ok: res.ok, json })))
+      .then(({ ok, json }) => {
         if (cancelled) return;
         if (!ok) throw new Error(json.error || "Failed to load concept");
         setData(json);
         setSummaryText(json.concept.cached_summary ?? null);
 
-        const linkables: LinkableConcept[] = ((allJson.concepts ?? []) as ConceptSummary[])
-          .filter((c) => c.id !== conceptId)
-          .map((c) => ({
-            id: c.id,
-            label: formatBilingualLabel(c.name_en, c.name_bn),
-            terms: [
-              c.name_en,
-              ...(c.name_bn ? [c.name_bn] : []),
-              ...(c.aliases ?? []),
-            ],
-          }));
-        setAllConceptsList(linkables);
+        // ONLY link high-value connected entities (People, Dynasties, Texts, Places, Events, Cross-Subject)
+        // — never spam links on generic words across the entire database!
+        const curated: LinkableConcept[] = ((json.connectedConcepts ?? []) as ConnectedConceptItem[])
+          .filter((item) =>
+            isHighValueLinkEntity(
+              item.concept.category,
+              item.concept.name_en,
+              item.concept.name_bn,
+              item.is_cross_subject
+            )
+          )
+          .slice(0, 12)
+          .map((item) => ({
+            id: item.concept.id,
+            label: formatBilingualLabel(item.concept.name_en, item.concept.name_bn),
+            terms: filterLinkTerms([
+              item.concept.name_en,
+              item.concept.name_bn,
+              ...(item.concept.aliases ?? []),
+            ]),
+          }))
+          .filter((c) => c.terms.length > 0);
+        setAllConceptsList(curated);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Error");
@@ -183,7 +190,15 @@ export default function ConceptRevisionPage() {
     }
   }
 
-  const allSuggestions: ConnectedConceptItem[] = data?.connectedConcepts ?? [];
+  // Only show genuinely valuable connected cards in the side rail (filter out generic filler noise)
+  const allSuggestions: ConnectedConceptItem[] = (data?.connectedConcepts ?? []).filter((item) =>
+    isHighValueLinkEntity(
+      item.concept.category,
+      item.concept.name_en,
+      item.concept.name_bn,
+      item.is_cross_subject
+    )
+  );
   const filteredSuggestions = allSuggestions.filter((item) => {
     if (railFilter === "cross") return item.is_cross_subject;
     if (railFilter === "person") return item.concept.category === "person";

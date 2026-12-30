@@ -4,8 +4,10 @@ import { withBackoff } from "../src/lib/backoff.ts";
 import { getSyllabusForSubject } from "../src/lib/bcs-syllabus.ts";
 import {
   cosineSimilarity,
+  filterLinkTerms,
   formatBilingualLabel,
   formatRelationLabel,
+  isHighValueLinkEntity,
   l2Normalize,
   mergeUniqueAliases,
   normalizeCanonicalKey,
@@ -176,5 +178,27 @@ describe("BCS syllabus matching", () => {
     for (const name of allNames) {
       assert.ok(getSyllabusForSubject(name).length > 0, `Missing syllabus for ${name}`);
     }
+  });
+});
+
+describe("high-value entity link filtering", () => {
+  it("allows Haraprasad Shastri, Pala Dynasty, Charyapad, Nepal and blocks generic noise", () => {
+    assert.equal(isHighValueLinkEntity("person", "Haraprasad Shastri", "হরপ্রসাদ শাস্ত্রী"), true);
+    assert.equal(isHighValueLinkEntity("dynasty", "Pala Dynasty", "পাল বংশ"), true);
+    assert.equal(isHighValueLinkEntity("text", "Charyapad", "চর্যাপদ"), true);
+    assert.equal(isHighValueLinkEntity("place", "Nepal", "নেপাল"), true);
+
+    assert.equal(isHighValueLinkEntity("concept", "Grammar", "ব্যাকরণ"), false);
+    assert.equal(isHighValueLinkEntity("concept", "Importance", "গুরুত্ব"), false);
+    assert.equal(isHighValueLinkEntity("concept", "Bangla", "বাংলা"), false);
+    assert.equal(isHighValueLinkEntity("concept", "Standard Spoken Dialect", null, false), false);
+    assert.equal(isHighValueLinkEntity("concept", "Standard Spoken Dialect", null, true), true);
+  });
+
+  it("filters out short and generic terms from prose auto-linking", () => {
+    assert.deepEqual(
+      filterLinkTerms(["প", "বাংলা", "হরপ্রসাদ শাস্ত্রী", "Haraprasad Shastri", "rule", ""]),
+      ["হরপ্রসাদ শাস্ত্রী", "Haraprasad Shastri"]
+    );
   });
 });
