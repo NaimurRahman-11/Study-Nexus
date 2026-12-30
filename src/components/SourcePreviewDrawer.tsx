@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { BookOpen, ExternalLink, Loader2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { BookOpen, ExternalLink, Highlighter, Loader2, X } from "lucide-react";
 
 export interface PreviewSource {
   bookTitle: string;
@@ -12,6 +12,7 @@ export interface PreviewSource {
   mimeType: string;
   excerpt?: string | null;
   statement?: string;
+  highlightBbox?: number[] | null; // [ymin, xmin, ymax, xmax] normalized 0-1000
 }
 
 export function SourcePreviewDrawer({
@@ -24,6 +25,8 @@ export function SourcePreviewDrawer({
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const [loadedPath, setLoadedPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showHighlight, setShowHighlight] = useState(true);
+  const highlightRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!source) return;
@@ -64,6 +67,20 @@ export function SourcePreviewDrawer({
   const activeError = loading ? null : error;
   const isPdf = source.mimeType === "application/pdf";
 
+  const bbox =
+    Array.isArray(source.highlightBbox) && source.highlightBbox.length === 4
+      ? source.highlightBbox
+      : null;
+
+  const highlightStyle = bbox
+    ? {
+        top: `${Math.max(0, Math.min(98, bbox[0] / 10))}%`,
+        left: `${Math.max(0, Math.min(98, bbox[1] / 10))}%`,
+        height: `${Math.max(2, Math.min(100, (bbox[2] - bbox[0]) / 10))}%`,
+        width: `${Math.max(3, Math.min(100, (bbox[3] - bbox[1]) / 10))}%`,
+      }
+    : null;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-end bg-slate-950/60 backdrop-blur-sm"
@@ -71,8 +88,7 @@ export function SourcePreviewDrawer({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative flex max-h-[88svh] sm:max-h-full sm:h-full w-full sm:max-w-xl flex-col rounded-t-3xl sm:rounded-none bg-white dark:bg-slate-900 shadow-2xl border-t sm:border-t-0 sm:border-l border-slate-200 dark:border-slate-800 overflow-hidden">
-        {/* Mobile drag handle indicator */}
+      <div className="relative flex max-h-[90svh] sm:max-h-full sm:h-full w-full sm:max-w-xl flex-col rounded-t-3xl sm:rounded-none bg-white dark:bg-slate-900 shadow-2xl border-t sm:border-t-0 sm:border-l border-slate-200 dark:border-slate-800 overflow-hidden">
         <div className="flex justify-center pt-2.5 pb-1 sm:hidden">
           <span className="h-1.5 w-10 rounded-full bg-slate-300 dark:bg-slate-700" />
         </div>
@@ -96,22 +112,43 @@ export function SourcePreviewDrawer({
               </span>
             </h3>
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all"
-            aria-label="Close source preview"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {bbox && !isPdf && (
+              <button
+                type="button"
+                onClick={() => setShowHighlight((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold border transition-all ${
+                  showHighlight
+                    ? "bg-yellow-200/90 border-yellow-400 text-yellow-950"
+                    : "bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                }`}
+                title="Toggle yellow highlight on image"
+              >
+                <Highlighter className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{showHighlight ? "Highlighted" : "Show"}</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all"
+              aria-label="Close source preview"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
+        {/* Highlighted verbatim reference snippet */}
         {(source.excerpt || source.statement) && (
-          <div className="border-b border-slate-200/80 dark:border-slate-800 bg-amber-50/80 dark:bg-amber-950/30 px-5 py-3 text-sm">
-            <div className="text-[10px] uppercase tracking-wider font-bold text-amber-700 dark:text-amber-300 mb-1">
-              {source.excerpt ? "Source Excerpt" : "Extracted Fact"}
+          <div className="border-b border-yellow-300/60 dark:border-yellow-700/50 bg-yellow-50/95 dark:bg-yellow-950/30 px-5 py-3 text-sm">
+            <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-bold text-yellow-800 dark:text-yellow-300 mb-1.5">
+              <Highlighter className="h-3 w-3" />
+              {source.excerpt ? "Highlighted Reference Sentence" : "Extracted Fact"}
             </div>
-            <p className="text-slate-800 dark:text-slate-200 leading-relaxed">
-              {source.excerpt || source.statement}
+            <p className="text-slate-900 dark:text-slate-100 leading-relaxed">
+              <mark className="rounded px-1 py-0.5 bg-yellow-300/75 dark:bg-yellow-400/35 text-slate-950 dark:text-yellow-50">
+                {source.excerpt || source.statement}
+              </mark>
             </p>
           </div>
         )}
@@ -147,12 +184,32 @@ export function SourcePreviewDrawer({
             </div>
           )}
           {activeUrl && !isPdf && (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
-              src={activeUrl}
-              alt={`${source.bookTitle} page ${source.pageNumber}`}
-              className="w-full h-auto rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm bg-white"
-            />
+            <div className="relative inline-block w-full rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-sm bg-white">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={activeUrl}
+                alt={`${source.bookTitle} page ${source.pageNumber}`}
+                onLoad={() => {
+                  if (highlightRef.current) {
+                    highlightRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+                  }
+                }}
+                className="block w-full h-auto"
+              />
+              {showHighlight && highlightStyle && (
+                <div
+                  ref={highlightRef}
+                  style={highlightStyle}
+                  aria-label="Highlighted reference region"
+                  className="pointer-events-none absolute rounded-md bg-yellow-300/40 ring-2 ring-yellow-400 shadow-[0_0_24px_rgba(250,204,21,0.55)] mix-blend-multiply dark:mix-blend-normal dark:bg-yellow-300/30 transition-all"
+                />
+              )}
+            </div>
+          )}
+          {activeUrl && !isPdf && !bbox && (
+            <p className="mt-2.5 text-center text-[11px] text-slate-500">
+              Tip: Re-upload or retry older images to automatically locate the yellow highlight box on the image itself.
+            </p>
           )}
         </div>
       </div>

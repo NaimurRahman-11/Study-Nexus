@@ -3,11 +3,51 @@
 import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { BookOpen, FolderKanban, LayoutGrid, Loader2, Search, Sparkles } from "lucide-react";
+import {
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  FolderTree,
+  LayoutGrid,
+  Loader2,
+  Search,
+  Sparkles,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { CATEGORY_LABELS, CONCEPT_CATEGORIES, type ConceptCategory } from "@/lib/constants";
+import { CATEGORY_LABELS } from "@/lib/constants";
 import { formatBilingualLabel } from "@/lib/normalize";
 import type { ConceptSummary, Subject } from "@/lib/types";
+
+interface TreeTopic {
+  id: string;
+  title_en: string;
+  title_bn?: string;
+  fact_count: number;
+  concepts: Array<{ id: string; name_en: string; name_bn: string | null; fact_count: number }>;
+}
+
+interface TreeSection {
+  id: string;
+  title_en: string;
+  title_bn?: string;
+  fact_count: number;
+  topics: TreeTopic[];
+}
+
+interface TreeSubject {
+  subject: Subject;
+  total_facts: number;
+  concept_count: number;
+  concepts: Array<{
+    id: string;
+    name_en: string;
+    name_bn: string | null;
+    category: string;
+    fact_count: number;
+    subject_count: number;
+  }>;
+  sections: TreeSection[];
+}
 
 function ConceptCard({ c }: { c: ConceptSummary }) {
   return (
@@ -43,11 +83,6 @@ function ConceptCard({ c }: { c: ConceptSummary }) {
             {c.confidence}
           </span>
         </div>
-        {c.aliases.length > 0 && (
-          <div className="mt-1.5 text-[11px] text-slate-400 truncate">
-            Also: {c.aliases.slice(0, 3).join(", ")}
-          </div>
-        )}
       </div>
 
       <div className="flex flex-wrap gap-1.5">
@@ -56,10 +91,7 @@ function ConceptCard({ c }: { c: ConceptSummary }) {
             key={s.id}
             className="inline-flex items-center gap-1 rounded-full bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 px-2 py-0.5 text-[10px] font-medium"
           >
-            <span
-              className="h-1.5 w-1.5 rounded-full"
-              style={{ backgroundColor: s.color }}
-            />
+            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: s.color }} />
             {s.name}
           </span>
         ))}
@@ -72,13 +104,42 @@ function ReviseListContent() {
   const searchParams = useSearchParams();
   const initialSubject = searchParams.get("subjectId") ?? "";
 
+  const [viewMode, setViewMode] = useState<"tree" | "all">("tree");
+  const [tree, setTree] = useState<TreeSubject[]>([]);
+  const [treeLoading, setTreeLoading] = useState(true);
+  const [openSubjects, setOpenSubjects] = useState<Set<string>>(
+    initialSubject ? new Set([initialSubject]) : new Set()
+  );
+  const [openSections, setOpenSections] = useState<Set<string>>(new Set(["bn-grammar", "bn-literature"]));
+
   const [concepts, setConcepts] = useState<ConceptSummary[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [query, setQuery] = useState("");
   const [subjectId, setSubjectId] = useState(initialSubject);
   const [multiOnly, setMultiOnly] = useState(false);
-  const [viewMode, setViewMode] = useState<"collections" | "grid">("collections");
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/syllabus")
+      .then((r) => r.json())
+      .then((json) => {
+        if (cancelled) return;
+        const rows: TreeSubject[] = json.tree ?? [];
+        setTree(rows);
+        if (!initialSubject && rows.length > 0) {
+          // Auto-expand the first subject that has collected facts (or Bangla by default)
+          const withFacts = rows.find((r) => r.total_facts > 0) ?? rows[0];
+          setOpenSubjects(new Set([withFacts.subject.id]));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setTreeLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialSubject]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -100,12 +161,25 @@ function ReviseListContent() {
     return () => clearTimeout(timer);
   }, [query, subjectId, multiOnly]);
 
-  // Group into organized topic collections by category
-  const groupedByCategory = CONCEPT_CATEGORIES.map((cat: ConceptCategory) => ({
-    category: cat,
-    label: CATEGORY_LABELS[cat],
-    items: concepts.filter((c) => c.category === cat),
-  })).filter((g) => g.items.length > 0);
+  function toggleSubject(id: string) {
+    setOpenSubjects((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSection(id: string) {
+    setOpenSections((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  const q = query.trim().toLowerCase();
 
   return (
     <AppShell>
@@ -114,40 +188,40 @@ function ReviseListContent() {
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
               <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                <BookOpen className="h-5 w-5" />
+                <FolderTree className="h-5 w-5" />
               </span>
-              Knowledge Collections
+              BCS Topic Tree
             </h1>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-1.5">
-              Everything collected from your books is automatically clustered into organized topics with cross-subject suggestion cards inside.
+              Navigate by official BCS Syllabus: Subject → Section → Topic (e.g., বাংলা ভাষা ও সাহিত্য → বাংলা ভাষা ও ব্যাকরণ → সন্ধি).
             </p>
           </div>
 
           <div className="inline-flex rounded-xl bg-slate-200/70 dark:bg-slate-800/80 p-1 self-start">
             <button
-              onClick={() => setViewMode("collections")}
+              onClick={() => setViewMode("tree")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-                viewMode === "collections"
+                viewMode === "tree"
                   ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
                   : "text-slate-600 dark:text-slate-400"
               }`}
             >
-              <FolderKanban className="h-3.5 w-3.5" /> Collections
+              <FolderTree className="h-3.5 w-3.5" /> Syllabus Tree
             </button>
             <button
-              onClick={() => setViewMode("grid")}
+              onClick={() => setViewMode("all")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
-                viewMode === "grid"
+                viewMode === "all"
                   ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
                   : "text-slate-600 dark:text-slate-400"
               }`}
             >
-              <LayoutGrid className="h-3.5 w-3.5" /> All
+              <LayoutGrid className="h-3.5 w-3.5" /> All Topics
             </button>
           </div>
         </div>
 
-        {/* Search & Filters */}
+        {/* Search bar */}
         <div className="surface-card p-3 sm:p-4 space-y-3">
           <div className="flex flex-col sm:flex-row gap-2.5">
             <div className="relative flex-1">
@@ -156,29 +230,31 @@ function ReviseListContent() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search Charyapad, চর্যাপদ, Pala Dynasty, পাল বংশ, Haraprasad…"
+                placeholder="Search সন্ধি, Shondhi, চর্যাপদ, Charyapad, Pala Dynasty…"
                 className="w-full rounded-xl border border-slate-300/80 dark:border-slate-700/80 bg-white/90 dark:bg-slate-950/80 pl-10 pr-4 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-3 focus:ring-emerald-500/15"
               />
             </div>
 
-            <button
-              onClick={() => setMultiOnly((v) => !v)}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold border transition-all active:scale-95 ${
-                multiOnly
-                  ? "bg-amber-100 border-amber-400 text-amber-900 dark:bg-amber-950/60 dark:border-amber-700 dark:text-amber-200"
-                  : "bg-white/90 border-slate-300/80 text-slate-700 dark:bg-slate-950/70 dark:border-slate-700 dark:text-slate-300"
-              }`}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              Multi-subject only
-            </button>
+            {viewMode === "all" && (
+              <button
+                onClick={() => setMultiOnly((v) => !v)}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold border transition-all active:scale-95 ${
+                  multiOnly
+                    ? "bg-amber-100 border-amber-400 text-amber-900 dark:bg-amber-950/60 dark:border-amber-700 dark:text-amber-200"
+                    : "bg-white/90 border-slate-300/80 text-slate-700 dark:bg-slate-950/70 dark:border-slate-700 dark:text-slate-300"
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Multi-subject only
+              </button>
+            )}
           </div>
 
-          {subjects.length > 0 && (
+          {viewMode === "all" && subjects.length > 0 && (
             <div className="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar sm:flex-wrap sm:overflow-visible">
               <button
                 onClick={() => setSubjectId("")}
-                className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold border transition-all ${
+                className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold border ${
                   !subjectId
                     ? "bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900"
                     : "bg-white/80 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300"
@@ -186,71 +262,248 @@ function ReviseListContent() {
               >
                 All subjects
               </button>
-              {subjects.map((s) => {
-                const active = subjectId === s.id;
-                return (
-                  <button
-                    key={s.id}
-                    onClick={() => setSubjectId(active ? "" : s.id)}
-                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium border transition-all ${
-                      active
-                        ? "bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900"
-                        : "bg-white/80 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300"
-                    }`}
-                  >
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: s.color }}
-                    />
-                    {s.name_bn ? s.name_bn : s.name}
-                  </button>
-                );
-              })}
+              {subjects.map((s) => (
+                <button
+                  key={s.id}
+                  onClick={() => setSubjectId(subjectId === s.id ? "" : s.id)}
+                  className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium border ${
+                    subjectId === s.id
+                      ? "bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900"
+                      : "bg-white/80 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: s.color }} />
+                  {s.name_bn || s.name}
+                </button>
+              ))}
             </div>
           )}
         </div>
 
-        {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 animate-pulse">
-            {[1, 2, 3, 4, 5, 6].map((n) => (
-              <div key={n} className="surface-card h-32 p-4" />
-            ))}
+        {/* SYLLABUS TREE VIEW */}
+        {viewMode === "tree" && (
+          <div className="space-y-3">
+            {treeLoading ? (
+              <div className="flex h-40 items-center justify-center text-slate-500 gap-2 text-sm">
+                <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
+                Building your BCS syllabus tree…
+              </div>
+            ) : (
+              tree.map((node) => {
+                const isOpen = openSubjects.has(node.subject.id) || Boolean(q);
+                const matchesSearch =
+                  !q ||
+                  node.subject.name.toLowerCase().includes(q) ||
+                  (node.subject.name_bn ?? "").toLowerCase().includes(q) ||
+                  node.sections.some((sec) =>
+                    sec.topics.some(
+                      (t) =>
+                        t.title_en.toLowerCase().includes(q) ||
+                        (t.title_bn ?? "").toLowerCase().includes(q)
+                    )
+                  ) ||
+                  node.concepts.some(
+                    (c) =>
+                      c.name_en.toLowerCase().includes(q) ||
+                      (c.name_bn ?? "").toLowerCase().includes(q)
+                  );
+
+                if (!matchesSearch) return null;
+
+                return (
+                  <div key={node.subject.id} className="surface-card overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => toggleSubject(node.subject.id)}
+                      className="flex w-full items-center justify-between gap-3 px-4 sm:px-5 py-4 text-left hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                      style={{ borderLeftWidth: 4, borderLeftColor: node.subject.color }}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        {isOpen ? (
+                          <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-bold text-sm sm:text-base text-slate-900 dark:text-white truncate">
+                            {node.subject.name_bn || node.subject.name}
+                          </div>
+                          {node.subject.name_bn && (
+                            <div className="text-[11px] text-slate-500 truncate">
+                              {node.subject.name}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="shrink-0 flex items-center gap-1.5">
+                        {node.total_facts > 0 && (
+                          <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/70 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                            {node.total_facts} notes
+                          </span>
+                        )}
+                        <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                          {node.concept_count} topics
+                        </span>
+                      </div>
+                    </button>
+
+                    {isOpen && (
+                      <div className="border-t border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 px-4 sm:px-6 py-4 space-y-4">
+                        {/* Subject -> Section -> Official Topics */}
+                        {node.sections.map((sec) => {
+                          const secOpen = openSections.has(sec.id) || Boolean(q) || sec.fact_count > 0;
+                          const visibleTopics = sec.topics.filter(
+                            (t) =>
+                              !q ||
+                              t.title_en.toLowerCase().includes(q) ||
+                              (t.title_bn ?? "").toLowerCase().includes(q) ||
+                              t.concepts.some(
+                                (c) =>
+                                  c.name_en.toLowerCase().includes(q) ||
+                                  (c.name_bn ?? "").toLowerCase().includes(q)
+                              )
+                          );
+
+                          if (q && visibleTopics.length === 0) return null;
+
+                          return (
+                            <div key={sec.id} className="space-y-2">
+                              <button
+                                type="button"
+                                onClick={() => toggleSection(sec.id)}
+                                className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 hover:text-emerald-600"
+                              >
+                                {secOpen ? (
+                                  <ChevronDown className="h-3.5 w-3.5" />
+                                ) : (
+                                  <ChevronRight className="h-3.5 w-3.5" />
+                                )}
+                                <span>
+                                  {sec.title_bn ? `${sec.title_bn} · ` : ""}
+                                  {sec.title_en}
+                                </span>
+                                {sec.fact_count > 0 && (
+                                  <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/70 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                    {sec.fact_count}
+                                  </span>
+                                )}
+                              </button>
+
+                              {secOpen && (
+                                <div className="ml-2 pl-4 border-l-2 border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                                  {visibleTopics.map((topic) => {
+                                    const hasData =
+                                      topic.fact_count > 0 || topic.concepts.length > 0;
+                                    const firstConcept = topic.concepts[0];
+                                    const href = firstConcept
+                                      ? `/revise/${firstConcept.id}`
+                                      : `/upload`;
+
+                                    return (
+                                      <Link
+                                        key={topic.id}
+                                        href={href}
+                                        className={`group rounded-xl border p-3 transition-all ${
+                                          hasData
+                                            ? "border-emerald-300/80 dark:border-emerald-800/70 bg-white dark:bg-slate-900 hover:border-emerald-500 shadow-xs"
+                                            : "border-slate-200/70 dark:border-slate-800/80 bg-white/60 dark:bg-slate-900/40 hover:border-slate-300"
+                                        }`}
+                                      >
+                                        <div className="flex items-start justify-between gap-2">
+                                          <div className="min-w-0">
+                                            <div
+                                              className={`text-xs font-bold leading-snug ${
+                                                hasData
+                                                  ? "text-slate-900 dark:text-white group-hover:text-emerald-600"
+                                                  : "text-slate-600 dark:text-slate-400"
+                                              }`}
+                                            >
+                                              {topic.title_bn || topic.title_en}
+                                            </div>
+                                            {topic.title_bn && (
+                                              <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                                                {topic.title_en}
+                                              </div>
+                                            )}
+                                          </div>
+                                          {hasData ? (
+                                            <span className="shrink-0 rounded-full bg-emerald-100 dark:bg-emerald-950/70 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                              {Math.max(
+                                                topic.fact_count,
+                                                topic.concepts.reduce((s, c) => s + c.fact_count, 0)
+                                              )}
+                                            </span>
+                                          ) : (
+                                            <span className="shrink-0 text-[10px] text-slate-400">
+                                              + Add
+                                            </span>
+                                          )}
+                                        </div>
+                                      </Link>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+
+                        {/* Collected Concepts under this subject */}
+                        {node.concepts.length > 0 && (
+                          <div className="pt-3 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
+                            <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                              <BookOpen className="h-3.5 w-3.5" />
+                              Your Collected Topics in {node.subject.name_bn || node.subject.name}
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {node.concepts.map((c) => (
+                                <Link
+                                  key={c.id}
+                                  href={`/revise/${c.id}`}
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 transition-colors"
+                                >
+                                  <span>{formatBilingualLabel(c.name_en, c.name_bn)}</span>
+                                  <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/70 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300">
+                                    {c.fact_count}
+                                  </span>
+                                  {c.subject_count > 1 && (
+                                    <Sparkles className="h-3 w-3 text-amber-500" />
+                                  )}
+                                </Link>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
           </div>
-        ) : concepts.length === 0 ? (
-          <div className="surface-card border-dashed p-10 text-center space-y-2">
-            <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-              No matching topic collections yet
-            </p>
-            <p className="text-xs text-slate-500">
-              Upload a few book pages or screenshots to start building your linked study collections.
-            </p>
-          </div>
-        ) : viewMode === "collections" ? (
-          <div className="space-y-6">
-            {groupedByCategory.map((group) => (
-              <section key={group.category} className="space-y-3">
-                <div className="flex items-center justify-between border-b border-slate-200/80 dark:border-slate-800 pb-2">
-                  <h2 className="text-sm font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    {group.label}
-                  </h2>
-                  <span className="rounded-full bg-slate-200/70 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                    {group.items.length}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                  {group.items.map((c) => (
-                    <ConceptCard key={c.id} c={c} />
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {concepts.map((c) => (
-              <ConceptCard key={c.id} c={c} />
-            ))}
-          </div>
+        )}
+
+        {/* FLAT ALL-TOPICS VIEW */}
+        {viewMode === "all" && (
+          <>
+            {loading ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 animate-pulse">
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <div key={n} className="surface-card h-32 p-4" />
+                ))}
+              </div>
+            ) : concepts.length === 0 ? (
+              <div className="surface-card border-dashed p-10 text-center text-sm text-slate-500">
+                No matching topics collected yet.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {concepts.map((c) => (
+                  <ConceptCard key={c.id} c={c} />
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
     </AppShell>

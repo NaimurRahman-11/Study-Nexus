@@ -17,6 +17,9 @@ type RawFcRow = {
     page_id: string;
     book_id: string;
     subject_id: string;
+    syllabus_section?: string | null;
+    syllabus_topic?: string | null;
+    highlight_bbox?: number[] | null;
     books: { title: string } | null;
     subjects: { id: string; name: string; name_bn: string | null; color: string } | null;
     source_pages: { storage_path: string; mime_type: string } | null;
@@ -43,6 +46,9 @@ function mapFactRow(row: RawFcRow): FactWithSource | null {
     role: row.role,
     storage_path: f.source_pages.storage_path,
     mime_type: f.source_pages.mime_type,
+    syllabus_section: f.syllabus_section ?? null,
+    syllabus_topic: f.syllabus_topic ?? null,
+    highlight_bbox: f.highlight_bbox ?? null,
   };
 }
 
@@ -73,27 +79,45 @@ export async function GET(
     const { embedding: _unusedEmbedding, ...publicConcept } = concept;
     void _unusedEmbedding;
 
-    const [{ data: directRows }, { data: outLinks }, { data: inLinks }] = await Promise.all([
-      supabase
+    const factSelectExtended =
+      "concept_id, role, facts!inner(id, statement, excerpt, language, importance, page_number, page_id, book_id, subject_id, syllabus_section, syllabus_topic, highlight_bbox, books(title), subjects(id, name, name_bn, color), source_pages(storage_path, mime_type))";
+    const factSelectBasic =
+      "concept_id, role, facts!inner(id, statement, excerpt, language, importance, page_number, page_id, book_id, subject_id, books(title), subjects(id, name, name_bn, color), source_pages(storage_path, mime_type))";
+
+    const [directRes, { data: outLinks }, { data: inLinks }] =
+      await Promise.all([
+        supabase
+          .from("fact_concepts")
+          .select(factSelectExtended)
+          .eq("concept_id", id)
+          .eq("facts.user_id", user.id),
+        supabase
+          .from("concept_links")
+          .select("id, target_concept_id, relation_label")
+          .eq("user_id", user.id)
+          .eq("source_concept_id", id)
+          .eq("status", "confirmed"),
+        supabase
+          .from("concept_links")
+          .select("id, source_concept_id, relation_label")
+          .eq("user_id", user.id)
+          .eq("target_concept_id", id)
+          .eq("status", "confirmed"),
+      ]);
+
+    let directRows = directRes.data;
+    const directErr = directRes.error;
+    const useBasicFacts = Boolean(
+      directErr && /syllabus_section|syllabus_topic|highlight_bbox|column/i.test(directErr.message)
+    );
+    if (useBasicFacts) {
+      const retry = await supabase
         .from("fact_concepts")
-        .select(
-          "concept_id, role, facts!inner(id, statement, excerpt, language, importance, page_number, page_id, book_id, subject_id, books(title), subjects(id, name, name_bn, color), source_pages(storage_path, mime_type))"
-        )
+        .select(factSelectBasic)
         .eq("concept_id", id)
-        .eq("facts.user_id", user.id),
-      supabase
-        .from("concept_links")
-        .select("id, target_concept_id, relation_label")
-        .eq("user_id", user.id)
-        .eq("source_concept_id", id)
-        .eq("status", "confirmed"),
-      supabase
-        .from("concept_links")
-        .select("id, source_concept_id, relation_label")
-        .eq("user_id", user.id)
-        .eq("target_concept_id", id)
-        .eq("status", "confirmed"),
-    ]);
+        .eq("facts.user_id", user.id);
+      directRows = retry.data as typeof directRows;
+    }
 
     const directFacts = ((directRows ?? []) as unknown as RawFcRow[])
       .map(mapFactRow)
@@ -233,9 +257,7 @@ export async function GET(
           .eq("user_id", user.id),
         supabase
           .from("fact_concepts")
-          .select(
-            "concept_id, role, facts!inner(id, statement, excerpt, language, importance, page_number, page_id, book_id, subject_id, books(title), subjects(id, name, name_bn, color), source_pages(storage_path, mime_type))"
-          )
+          .select(useBasicFacts ? factSelectBasic : factSelectExtended)
           .in("concept_id", neighborIds)
           .eq("facts.user_id", user.id),
       ]);

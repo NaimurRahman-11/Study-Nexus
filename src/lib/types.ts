@@ -53,6 +53,8 @@ export interface Concept {
 export interface ConceptSummary extends Concept {
   fact_count: number;
   subject_count: number;
+  syllabus_section?: string | null;
+  syllabus_topic?: string | null;
   subjects: Array<{ id: string; name: string; name_bn: string | null; color: string }>;
 }
 
@@ -73,6 +75,9 @@ export interface FactWithSource {
   role: "primary" | "mentioned";
   storage_path: string;
   mime_type: string;
+  syllabus_section?: string | null;
+  syllabus_topic?: string | null;
+  highlight_bbox?: number[] | null; // [ymin, xmin, ymax, xmax] normalized 0-1000
 }
 
 export interface ConnectedConceptItem {

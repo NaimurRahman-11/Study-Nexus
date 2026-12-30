@@ -15,6 +15,13 @@ export const ExtractedFactSchema = z.object({
   importance: z.number().int().min(1).max(5).default(3),
   primary_concept_en: z.string().min(1).max(160),
   related_concepts_en: z.array(z.string().max(160)).default([]),
+  syllabus_section: z.string().max(180).nullable().optional(),
+  syllabus_topic: z.string().max(180).nullable().optional(),
+  bbox: z
+    .array(z.number().min(0).max(1000))
+    .length(4)
+    .nullable()
+    .optional(),
 });
 
 export const ExtractedRelationSchema = z.object({

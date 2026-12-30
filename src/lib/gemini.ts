@@ -1,4 +1,5 @@
 import { GoogleGenAI, Type, type Schema } from "@google/genai";
+import { getFlatTopicLabelsForSubject } from "./bcs-syllabus";
 import { EMBEDDING_DIMENSIONS } from "./constants";
 import { withBackoff } from "./backoff";
 import { l2Normalize } from "./normalize";
@@ -88,6 +89,22 @@ const EXTRACTION_RESPONSE_SCHEMA: Schema = {
             items: { type: Type.STRING },
             description: "Other concepts[].name_en connected to this fact.",
           },
+          syllabus_section: {
+            type: Type.STRING,
+            nullable: true,
+            description: "Best matching BCS syllabus section for this fact from the provided list.",
+          },
+          syllabus_topic: {
+            type: Type.STRING,
+            nullable: true,
+            description: "Best matching BCS syllabus topic for this fact from the provided list.",
+          },
+          bbox: {
+            type: Type.ARRAY,
+            nullable: true,
+            items: { type: Type.INTEGER },
+            description: "Bounding box [ymin, xmin, ymax, xmax] normalized 0-1000 locating the exact sentence/region on the page image where this fact appears.",
+          },
         },
         required: ["statement", "language", "importance", "primary_concept_en", "related_concepts_en"],
       },
@@ -120,18 +137,26 @@ export async function extractPageKnowledge(
   const ai = getGeminiClient();
   const base64Data = fileBuffer.toString("base64");
 
+  const syllabusHints = getFlatTopicLabelsForSubject(context.subjectName);
+
   const prompt = [
     `You are an expert study assistant for Bangladesh government job exams (BCS, Bank, Primary).`,
     `Read this uploaded book page carefully (it may be Bengali, English, or mixed script; handle scanned text, tables, footnotes, and Bengali numerals ০-৯).`,
     `Context: Subject="${context.subjectName}", Book="${context.bookTitle}", Printed Page=${context.pageNumber}.`,
+    syllabusHints.length > 0
+      ? `Official BCS Syllabus Topics for this subject (pick the BEST matching "syllabus_section" and "syllabus_topic" for each fact):\n- ${syllabusHints.join("\n- ")}`
+      : "",
     `Rules:`,
     `1. Keep every fact's "statement" in the ORIGINAL language of the book page (Bengali stays Bengali, English stays English).`,
     `2. Always give every concept a canonical English "name_en", a Bengali "name_bn" (when relevant), and common alternate spellings/transliterations in "aliases" (e.g., for পাল বংশ include "Pala Dynasty", "Paul Dynasty", "Pala Empire").`,
     `3. Extract atomic, exam-ready facts (dates, rulers, authors, discoveries, places, rules, key numbers). Avoid filler text or headers/footers.`,
-    `4. Explicitly extract cross-subject relations (e.g., if a Bengali Literature page mentions Charyapad was discovered in Nepal during Pala Dynasty, emit Charyapad -> discovered_in -> Nepal and Charyapad -> written_during -> Pala Dynasty).`,
-    `5. Every primary_concept_en, related_concepts_en, source_en, and target_en must match a name_en listed in concepts[].`,
-    `6. Return ONLY valid JSON matching the schema.`,
-  ].join("\n");
+    `4. For each fact, provide "bbox": [ymin, xmin, ymax, xmax] (integers 0-1000) tightly boxing the EXACT sentence or line on the image where the fact comes from, so we can highlight it in yellow!`,
+    `5. Explicitly extract cross-subject relations (e.g., Charyapad -> discovered_in -> Nepal, Charyapad -> written_during -> Pala Dynasty).`,
+    `6. Every primary_concept_en, related_concepts_en, source_en, and target_en must match a name_en listed in concepts[].`,
+    `7. Return ONLY valid JSON matching the schema.`,
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   const response = await withBackoff(() =>
     ai.models.generateContent({
@@ -227,21 +252,23 @@ export async function synthesizeRevisionNote(
   );
 
   const prompt = [
-    `Create a concise, high-yield, single-sitting exam revision note for the concept:`,
-    `Concept: ${concept.name_bn ? `${concept.name_bn} (${concept.name_en})` : concept.name_en}`,
+    `You are writing a crisp, textbook-quality **reading chapter** for a BCS exam candidate.`,
+    `Topic: ${concept.name_bn ? `${concept.name_bn} (${concept.name_en})` : concept.name_en}`,
     ``,
-    `Direct Facts Across Subjects:`,
+    `Source Notes Collected From Uploaded Books:`,
     factLines.length ? factLines.join("\n") : "(none)",
     ``,
-    `Connected Concepts & Facts (1-hop):`,
+    `Connected Concepts & Notes (1-hop context):`,
     connectedLines.length ? connectedLines.join("\n") : "(none)",
     ``,
-    `Instructions:`,
-    `- Write clean Markdown with short sections grouped by subject and a "Quick Memory Links" section at the bottom.`,
-    `- Preserve the original terminology of each fact (keep Bengali terms in Bengali and English in English where appropriate).`,
-    `- Cite EVERY fact inline strictly using the provided format: [Book Title, p. X].`,
-    `- Do NOT invent outside facts that are not listed above.`,
-    `- Highlight key dates, numbers, rulers, authors, and exam traps in bold.`,
+    `Writing Style Rules:`,
+    `- Write like a **clean, engaging textbook summary page** — use smooth, readable **prose paragraphs** instead of choppy one-line bullet dumps!`,
+    `- Organize into 2–4 short themed Markdown sections (## headings), starting with a crisp overview paragraph.`,
+    `- **Bold** every high-yield exam fact (dates, rulers, authors, grammar rules, key numbers, discoveries, terms).`,
+    `- Keep Bengali terms in Bengali and English terms in English matching the source material.`,
+    `- Cite every piece of information inline using the EXACT bracket format: [Book Title, p. X].`,
+    `- End with a brief "## At a Glance — Connected Links" paragraph tying together any related topics mentioned above.`,
+    `- Do NOT invent or add outside facts that are not in the provided notes.`,
   ].join("\n");
 
   const response = await withBackoff(() =>

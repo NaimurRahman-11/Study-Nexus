@@ -79,7 +79,26 @@ export default function ConceptRevisionPage() {
       mimeType: fact.mime_type,
       excerpt: fact.excerpt,
       statement: fact.statement,
+      highlightBbox: fact.highlight_bbox ?? null,
     });
+  }
+
+  function handleInlineCitationClick(bookTitle: string, pageNumber: number) {
+    if (!data) return;
+    const pool = [
+      ...data.directFacts,
+      ...data.connectedConcepts.flatMap((c) => c.facts),
+    ];
+    const match =
+      pool.find(
+        (f) =>
+          f.book_title.toLowerCase() === bookTitle.toLowerCase() &&
+          f.page_number === pageNumber
+      ) ??
+      pool.find((f) => f.page_number === pageNumber);
+    if (match) {
+      openFactSource(match);
+    }
   }
 
   function toggleReveal(id: string) {
@@ -352,15 +371,46 @@ export default function ConceptRevisionPage() {
                   </div>
                 )}
 
-                {/* Unified Cached Study Sheet */}
-                {summaryText && (
-                  <div className="rounded-3xl border border-emerald-200/90 dark:border-emerald-800/70 bg-emerald-50/65 dark:bg-emerald-950/25 backdrop-blur p-5 sm:p-6 shadow-sm">
-                    <h2 className="text-sm font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5 mb-2">
-                      <Sparkles className="h-4 w-4" />
-                      Synthesized Study Sheet (Cited &amp; Cached)
-                    </h2>
-                    <MarkdownNote content={summaryText} />
+                {/* Book-Style Reading Material (Bolded Highlights + Clickable Inline Citations) */}
+                {summaryText ? (
+                  <div className="surface-card border-emerald-300/70 dark:border-emerald-800/70 p-6 sm:p-8 shadow-sm">
+                    <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-200/70 dark:border-slate-800">
+                      <h2 className="text-sm font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                        <BookOpen className="h-4 w-4" />
+                        Book Summary Chapter (Click any citation to view highlighted source)
+                      </h2>
+                    </div>
+                    <MarkdownNote
+                      content={summaryText}
+                      onCitationClick={handleInlineCitationClick}
+                    />
                   </div>
+                ) : (
+                  data.directFacts.length > 0 && (
+                    <div className="surface-card p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-dashed border-emerald-300/80 dark:border-emerald-800/80">
+                      <div className="space-y-0.5">
+                        <div className="text-sm font-bold text-slate-900 dark:text-white">
+                          Want this as a smooth book-style summary page?
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Combines all notes below into readable paragraphs with bolded key facts and clickable highlighted page citations.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => generateUnifiedNote(false)}
+                        disabled={synthesizing}
+                        className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white px-4 py-2.5 text-xs font-bold shadow-sm active:scale-95 transition-all disabled:opacity-60"
+                      >
+                        {synthesizing ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                        Generate Reading Chapter
+                      </button>
+                    </div>
+                  )
                 )}
 
                 {/* Collected Notes Organized by Subject -> Book */}

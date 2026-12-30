@@ -247,9 +247,31 @@ export async function persistPageExtraction(
     const f = extraction.facts[i];
     const emb = factEmbeddings[i];
 
-    const { data: insertedFact, error: factErr } = await supabase
+    const factPayload: Record<string, unknown> = {
+      user_id: userId,
+      book_id: bookId,
+      subject_id: subjectId,
+      page_id: pageId,
+      page_number: pageNumber,
+      statement: f.statement.trim(),
+      excerpt: f.excerpt?.trim() || null,
+      language: f.language,
+      importance: f.importance,
+      embedding: emb ? toPgVectorLiteral(emb) : null,
+      syllabus_section: f.syllabus_section?.trim() || null,
+      syllabus_topic: f.syllabus_topic?.trim() || null,
+      highlight_bbox: Array.isArray(f.bbox) && f.bbox.length === 4 ? f.bbox : null,
+    };
+
+    let { data: insertedFact, error: factErr } = await supabase
       .from("facts")
-      .insert({
+      .insert(factPayload)
+      .select("id")
+      .single();
+
+    // Graceful fallback if migration 003 hasn't been executed in Supabase yet
+    if (factErr && /syllabus_section|syllabus_topic|highlight_bbox|column/i.test(factErr.message)) {
+      const fallbackPayload = {
         user_id: userId,
         book_id: bookId,
         subject_id: subjectId,
@@ -260,15 +282,33 @@ export async function persistPageExtraction(
         language: f.language,
         importance: f.importance,
         embedding: emb ? toPgVectorLiteral(emb) : null,
-      })
-      .select("id")
-      .single();
+      };
+      const retry = await supabase
+        .from("facts")
+        .insert(fallbackPayload)
+        .select("id")
+        .single();
+      insertedFact = retry.data;
+      factErr = retry.error;
+    }
 
     if (factErr || !insertedFact) continue;
     insertedFactIds.push(insertedFact.id);
     summary.factsInserted += 1;
 
     const primaryId = resolvedIdByKey.get(normalizeCanonicalKey(f.primary_concept_en));
+    // Also record syllabus section/topic on the primary concept so it sits inside the BCS tree
+    if (primaryId && (f.syllabus_topic || f.syllabus_section)) {
+      await supabase
+        .from("concepts")
+        .update({
+          syllabus_section: f.syllabus_section?.trim() || null,
+          syllabus_topic: f.syllabus_topic?.trim() || null,
+        })
+        .eq("id", primaryId)
+        .eq("user_id", userId)
+        .is("syllabus_topic", null);
+    }
     const fcRows: Array<{ fact_id: string; concept_id: string; role: "primary" | "mentioned" }> = [];
     const usedIds = new Set<string>();
 
