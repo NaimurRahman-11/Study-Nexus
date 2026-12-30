@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { withBackoff } from "../src/lib/backoff.ts";
+import { getSyllabusForSubject } from "../src/lib/bcs-syllabus.ts";
 import {
   cosineSimilarity,
   formatBilingualLabel,
@@ -140,5 +141,40 @@ describe("withBackoff", () => {
       )
     );
     assert.equal(attempts, 1);
+  });
+});
+
+describe("BCS syllabus matching", () => {
+  it("never maps Bangladesh Affairs to Bangla Language and Literature", () => {
+    const bdSections = getSyllabusForSubject("Bangladesh Affairs");
+    const bdTopics = bdSections.flatMap((s) => s.topics.map((t) => t.id));
+    assert.ok(bdTopics.includes("bd-1971"));
+    assert.ok(bdTopics.includes("bd-ancient"));
+    assert.ok(!bdTopics.includes("bn-shondhi"));
+    assert.ok(!bdTopics.includes("bn-ancient"));
+
+    const bnSections = getSyllabusForSubject("Bangla Language and Literature");
+    const bnTopics = bnSections.flatMap((s) => s.topics.map((t) => t.id));
+    assert.ok(bnTopics.includes("bn-shondhi"));
+    assert.ok(bnTopics.includes("bn-ancient"));
+    assert.ok(!bnTopics.includes("bd-1971"));
+  });
+
+  it("matches all 10 official subjects to their own non-empty syllabus", () => {
+    const allNames = [
+      "Bangla Language and Literature",
+      "English Language and Literature",
+      "Bangladesh Affairs",
+      "International Affairs",
+      "Geography (Bangladesh and World), Environment and Disaster Management",
+      "General Science",
+      "Computer and Information Technology",
+      "Mathematical Reasoning",
+      "Mental Ability",
+      "Ethics, Values and Good Governance",
+    ];
+    for (const name of allNames) {
+      assert.ok(getSyllabusForSubject(name).length > 0, `Missing syllabus for ${name}`);
+    }
   });
 });

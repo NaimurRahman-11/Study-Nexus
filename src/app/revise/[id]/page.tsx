@@ -22,6 +22,7 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { ConceptPeekDrawer, type PeekEntry } from "@/components/ConceptPeekDrawer";
 import { MarkdownNote, type LinkableConcept } from "@/components/MarkdownNote";
+import { ReferenceImagesGallery } from "@/components/ReferenceImagesGallery";
 import {
   SourcePreviewDrawer,
   type PreviewSource,
@@ -417,6 +418,10 @@ export default function ConceptRevisionPage() {
                       linkableConcepts={allConceptsList}
                       onConceptClick={openPeekConcept}
                       onCitationClick={handleInlineCitationClick}
+                    />
+                    <ReferenceImagesGallery
+                      facts={data.directFacts}
+                      onOpenSource={setPreview}
                     />
                   </div>
                 ) : (

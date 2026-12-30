@@ -231,14 +231,71 @@ export const BCS_SYLLABUS_TREE: SubjectSyllabus[] = [
   },
 ];
 
+const SUBJECT_KEY_ALIASES: Record<string, string> = {
+  "bangla language and literature": "Bangla Language and Literature",
+  "bengali language & literature": "Bangla Language and Literature",
+  "bengali language and literature": "Bangla Language and Literature",
+  "english language and literature": "English Language and Literature",
+  "english language & literature": "English Language and Literature",
+  "bangladesh affairs": "Bangladesh Affairs",
+  "international affairs": "International Affairs",
+  "geography (bangladesh and world), environment and disaster management":
+    "Geography (Bangladesh and World), Environment and Disaster Management",
+  "geography, environment & disaster":
+    "Geography (Bangladesh and World), Environment and Disaster Management",
+  "general science": "General Science",
+  "computer and information technology": "Computer and Information Technology",
+  "computer & it": "Computer and Information Technology",
+  "mathematical reasoning": "Mathematical Reasoning",
+  "mental ability": "Mental Ability",
+  "ethics, values and good governance": "Ethics, Values and Good Governance",
+  "ethics, values & good governance": "Ethics, Values and Good Governance",
+};
+
+export function resolveSyllabusSubjectKey(subjectName: string): string | null {
+  const lower = subjectName.trim().toLowerCase().replace(/\s+/g, " ");
+  if (SUBJECT_KEY_ALIASES[lower]) return SUBJECT_KEY_ALIASES[lower];
+  const exact = BCS_SYLLABUS_TREE.find((s) => s.subjectKey.toLowerCase() === lower);
+  return exact?.subjectKey ?? null;
+}
+
 export function getSyllabusForSubject(subjectName: string): SyllabusSection[] {
-  const lower = subjectName.trim().toLowerCase();
-  const match = BCS_SYLLABUS_TREE.find(
-    (s) =>
-      s.subjectKey.toLowerCase() === lower ||
-      lower.includes(s.subjectKey.split(" ")[0].toLowerCase())
-  );
-  return match?.sections ?? [];
+  const key = resolveSyllabusSubjectKey(subjectName);
+  if (!key) return [];
+  return BCS_SYLLABUS_TREE.find((s) => s.subjectKey === key)?.sections ?? [];
+}
+
+export function findTopicById(topicId: string): {
+  subjectKey: string;
+  section: SyllabusSection;
+  topic: { id: string; title_en: string; title_bn?: string };
+} | null {
+  for (const subj of BCS_SYLLABUS_TREE) {
+    for (const sec of subj.sections) {
+      const hit = sec.topics.find((t) => t.id === topicId);
+      if (hit) return { subjectKey: subj.subjectKey, section: sec, topic: hit };
+    }
+  }
+  return null;
+}
+
+export function matchTopicIdForFact(
+  subjectName: string,
+  syllabusTopic?: string | null,
+  syllabusSection?: string | null
+): string | null {
+  const sections = getSyllabusForSubject(subjectName);
+  if (sections.length === 0) return null;
+  const hay = `${syllabusTopic ?? ""} ${syllabusSection ?? ""}`.toLowerCase();
+  if (!hay.trim()) return null;
+
+  for (const sec of sections) {
+    for (const t of sec.topics) {
+      if (hay.includes(t.title_en.toLowerCase())) return t.id;
+      if (t.title_bn && hay.includes(t.title_bn.toLowerCase())) return t.id;
+    }
+  }
+  return null;
 }
 
 export function getFlatTopicLabelsForSubject(subjectName: string): string[] {

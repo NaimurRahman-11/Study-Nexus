@@ -394,10 +394,8 @@ function ReviseListContent() {
                                   {visibleTopics.map((topic) => {
                                     const hasData =
                                       topic.fact_count > 0 || topic.concepts.length > 0;
-                                    const firstConcept = topic.concepts[0];
-                                    const href = firstConcept
-                                      ? `/revise/${firstConcept.id}`
-                                      : `/upload`;
+                                    // Always open the dedicated Topic Hand-Note page (never hijack to /upload!)
+                                    const href = `/revise/topic/${topic.id}`;
 
                                     return (
                                       <Link
@@ -406,7 +404,7 @@ function ReviseListContent() {
                                         className={`group rounded-xl border p-3 transition-all ${
                                           hasData
                                             ? "border-emerald-300/80 dark:border-emerald-800/70 bg-white dark:bg-slate-900 hover:border-emerald-500 shadow-xs"
-                                            : "border-slate-200/70 dark:border-slate-800/80 bg-white/60 dark:bg-slate-900/40 hover:border-slate-300"
+                                            : "border-slate-200/70 dark:border-slate-800/80 bg-white/60 dark:bg-slate-900/40 hover:border-emerald-400/60"
                                         }`}
                                       >
                                         <div className="flex items-start justify-between gap-2">
@@ -415,7 +413,7 @@ function ReviseListContent() {
                                               className={`text-xs font-bold leading-snug ${
                                                 hasData
                                                   ? "text-slate-900 dark:text-white group-hover:text-emerald-600"
-                                                  : "text-slate-600 dark:text-slate-400"
+                                                  : "text-slate-700 dark:text-slate-300 group-hover:text-emerald-600"
                                               }`}
                                             >
                                               {topic.title_bn || topic.title_en}
@@ -434,8 +432,8 @@ function ReviseListContent() {
                                               )}
                                             </span>
                                           ) : (
-                                            <span className="shrink-0 text-[10px] text-slate-400">
-                                              + Add
+                                            <span className="shrink-0 text-[10px] text-slate-400 group-hover:text-emerald-500">
+                                              Open
                                             </span>
                                           )}
                                         </div>
