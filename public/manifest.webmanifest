@@ -1,0 +1,10 @@
+{
+  "name": "StudyNexus — Cross-Subject AI Study Assistant",
+  "short_name": "StudyNexus",
+  "description": "Connect facts across your study books with exact page citations and bilingual revision sheets.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#059669",
+  "orientation": "portrait-primary"
+}
