@@ -256,48 +256,62 @@ export async function embedTexts(texts: string[]): Promise<number[][]> {
 export async function synthesizeRevisionNote(
   concept: Concept,
   directFacts: FactWithSource[],
-  connectedSummary: Array<{ name: string; relation: string; topFacts: FactWithSource[] }>
+  connectedSummary: Array<{ name: string; relation: string; topFacts: FactWithSource[] }>,
+  existingNote?: string | null
 ): Promise<string> {
   const ai = getGeminiClient();
 
-  const factLines = directFacts.map(
-    (f, idx) =>
-      `${idx + 1}. [${f.subject_name} | ${f.book_title}, p. ${f.page_number}] ${f.statement}`
-  );
+  // Build deduplicated compact numbered source legend so prose stays ULTRA clean!
+  const sourceIndexMap = new Map<string, number>();
+  const sourceLegend: string[] = [];
+  const getSourceTag = (f: FactWithSource) => {
+    const key = `${f.book_title}|${f.page_number}`;
+    let idx = sourceIndexMap.get(key);
+    if (!idx) {
+      idx = sourceLegend.length + 1;
+      sourceIndexMap.set(key, idx);
+      sourceLegend.push(`[${idx}] ${f.book_title}, p. ${f.page_number}`);
+    }
+    return `[^${idx}]`;
+  };
+
+  const factLines = directFacts.map((f) => `- ${f.statement} ${getSourceTag(f)}`);
 
   const connectedLines = connectedSummary.flatMap((c) =>
-    c.topFacts.map(
-      (f) =>
-        `- Related (${c.name}, ${c.relation}) [${f.subject_name} | ${f.book_title}, p. ${f.page_number}]: ${f.statement}`
-    )
+    c.topFacts.map((f) => `- (${c.name}) ${f.statement} ${getSourceTag(f)}`)
   );
 
   const prompt = [
-    `You are writing a crisp, textbook-quality **reading chapter** for a BCS exam candidate.`,
+    existingNote
+      ? `You are ENRICHING an existing textbook-style study chapter for a BCS exam candidate. Keep the existing clean structure and prose, eliminate ANY repeated/duplicate facts, and smoothly weave ONLY genuinely new facts into the right paragraphs.`
+      : `You are writing a clean, calm, textbook-style **study chapter** for a BCS exam candidate.`,
     `Topic: ${concept.name_bn ? `${concept.name_bn} (${concept.name_en})` : concept.name_en}`,
+    existingNote ? `\nExisting Chapter (preserve & enrich, do not duplicate):\n${existingNote}\n` : "",
     ``,
-    `Source Notes Collected From Uploaded Books:`,
+    `Unique Notes Collected From Uploaded Books:`,
     factLines.length ? factLines.join("\n") : "(none)",
     ``,
-    `Connected Concepts & Notes (1-hop context):`,
+    `Brief Connected Context (for subtle mention only — do NOT bloat):`,
     connectedLines.length ? connectedLines.join("\n") : "(none)",
     ``,
-    `Writing Style Rules:`,
-    `- Write like a **clean, engaging textbook summary page** — use smooth, readable **prose paragraphs** instead of choppy one-line bullet dumps!`,
-    `- Organize into 2–4 short themed Markdown sections (## headings), starting with a crisp overview paragraph.`,
-    `- **Bold** every high-yield exam fact (dates, rulers, authors, grammar rules, key numbers, discoveries, terms).`,
-    `- Keep Bengali terms in Bengali and English terms in English matching the source material.`,
-    `- Cite every piece of information inline using the EXACT bracket format: [Book Title, p. X].`,
-    `- End with a brief "## At a Glance — Connected Links" paragraph tying together any related topics mentioned above.`,
-    `- Do NOT invent or add outside facts that are not in the provided notes.`,
-  ].join("\n");
+    `CRITICAL Style Rules:`,
+    `- Write smooth, calm, **book-like paragraphs** (2–3 themed ## sections). NO choppy bullet lists and NO redundant "At a Glance" paragraph repeating the same facts twice!`,
+    `- **Bold** ONLY the most critical exam terms, dates, names, or rules (not whole sentences).`,
+    `- Keep Bengali terms in Bengali and English terms in English.`,
+    `- Place ONLY tiny footnote markers like [^1] or [^2] at the end of sentences (do NOT write long book/subject names inline inside paragraphs!).`,
+    `- At the very bottom, add a single line: \`SOURCES:\` followed by the numbered legend exactly as given below:`,
+    sourceLegend.join("\n"),
+    `- Do NOT invent any facts not present in the provided notes.`,
+  ]
+    .filter((line) => line !== undefined)
+    .join("\n");
 
   const response = await withBackoff(() =>
     ai.models.generateContent({
       model: getFlashModel(),
       contents: prompt,
       config: {
-        temperature: 0.2,
+        temperature: 0.15,
       },
     })
   );

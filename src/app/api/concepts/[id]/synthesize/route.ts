@@ -150,7 +150,13 @@ export async function POST(
       }
     }
 
-    const summary = await synthesizeRevisionNote(concept as Concept, directFacts, connectedSummary);
+    // When refreshing, pass existing note so Gemini enriches & deduplicates rather than rewriting blindly
+    const summary = await synthesizeRevisionNote(
+      concept as Concept,
+      directFacts,
+      connectedSummary,
+      force ? concept.cached_summary : null
+    );
     const updatedAt = new Date().toISOString();
 
     await supabase

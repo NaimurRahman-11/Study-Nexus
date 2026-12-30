@@ -20,14 +20,15 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { MarkdownNote } from "@/components/MarkdownNote";
+import { ConceptPeekDrawer, type PeekEntry } from "@/components/ConceptPeekDrawer";
+import { MarkdownNote, type LinkableConcept } from "@/components/MarkdownNote";
 import {
   SourcePreviewDrawer,
   type PreviewSource,
 } from "@/components/SourcePreviewDrawer";
 import { CATEGORY_LABELS, CONFIDENCE_LEVELS, type ConfidenceLevel } from "@/lib/constants";
 import { formatBilingualLabel } from "@/lib/normalize";
-import type { ConnectedConceptItem, FactWithSource, RevisionPayload } from "@/lib/types";
+import type { ConceptSummary, ConnectedConceptItem, FactWithSource, RevisionPayload } from "@/lib/types";
 
 type RailFilter = "all" | "cross" | "person" | "other";
 
@@ -47,16 +48,35 @@ export default function ConceptRevisionPage() {
   const [mobileTab, setMobileTab] = useState<"focus" | "related">("focus");
   const [railFilter, setRailFilter] = useState<RailFilter>("all");
   const [peekedIds, setPeekedIds] = useState<Set<string>>(new Set());
+  const [peekStack, setPeekStack] = useState<PeekEntry[]>([]);
+  const [allConceptsList, setAllConceptsList] = useState<LinkableConcept[]>([]);
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/concepts/${conceptId}`)
-      .then((res) => res.json().then((json) => ({ ok: res.ok, json })))
-      .then(({ ok, json }) => {
+    Promise.all([
+      fetch(`/api/concepts/${conceptId}`).then((res) =>
+        res.json().then((json) => ({ ok: res.ok, json }))
+      ),
+      fetch(`/api/concepts`).then((res) => (res.ok ? res.json() : { concepts: [] })),
+    ])
+      .then(([{ ok, json }, allJson]) => {
         if (cancelled) return;
         if (!ok) throw new Error(json.error || "Failed to load concept");
         setData(json);
         setSummaryText(json.concept.cached_summary ?? null);
+
+        const linkables: LinkableConcept[] = ((allJson.concepts ?? []) as ConceptSummary[])
+          .filter((c) => c.id !== conceptId)
+          .map((c) => ({
+            id: c.id,
+            label: formatBilingualLabel(c.name_en, c.name_bn),
+            terms: [
+              c.name_en,
+              ...(c.name_bn ? [c.name_bn] : []),
+              ...(c.aliases ?? []),
+            ],
+          }));
+        setAllConceptsList(linkables);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : "Error");
@@ -68,6 +88,14 @@ export default function ConceptRevisionPage() {
       cancelled = true;
     };
   }, [conceptId]);
+
+  function openPeekConcept(id: string, label: string) {
+    setPeekStack((prev) => {
+      const existingIdx = prev.findIndex((e) => e.id === id);
+      if (existingIdx >= 0) return prev.slice(0, existingIdx + 1);
+      return [...prev, { id, label }];
+    });
+  }
 
   function openFactSource(fact: FactWithSource) {
     setPreview({
@@ -304,17 +332,18 @@ export default function ConceptRevisionPage() {
                       ) : (
                         <Sparkles className="h-3.5 w-3.5" />
                       )}
-                      {summaryText ? "View Study Sheet" : "Synthesize Study Sheet"}
+                      {summaryText ? "Open Chapter" : "Build Reading Chapter"}
                     </button>
 
                     {summaryText && (
                       <button
                         onClick={() => generateUnifiedNote(true)}
                         disabled={synthesizing}
+                        title="Weave any newly uploaded unique facts into this chapter without rewriting duplicates"
                         className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all"
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
-                        Refresh
+                        Enrich with New Facts
                       </button>
                     )}
 
@@ -371,17 +400,22 @@ export default function ConceptRevisionPage() {
                   </div>
                 )}
 
-                {/* Book-Style Reading Material (Bolded Highlights + Clickable Inline Citations) */}
+                {/* Book-Style Reading Material (Clean Footnotes + Clickable Concept Words) */}
                 {summaryText ? (
-                  <div className="surface-card border-emerald-300/70 dark:border-emerald-800/70 p-6 sm:p-8 shadow-sm">
-                    <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-200/70 dark:border-slate-800">
+                  <div className="surface-card border-emerald-300/60 dark:border-emerald-800/60 p-6 sm:p-8 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-2 border-b border-slate-200/70 dark:border-slate-800">
                       <h2 className="text-sm font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
                         <BookOpen className="h-4 w-4" />
-                        Book Summary Chapter (Click any citation to view highlighted source)
+                        Reading Chapter
                       </h2>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Click <span className="text-emerald-600 dark:text-emerald-400 underline decoration-dotted">underlined words</span> to peek · tap numbers for sources
+                      </span>
                     </div>
                     <MarkdownNote
                       content={summaryText}
+                      linkableConcepts={allConceptsList}
+                      onConceptClick={openPeekConcept}
                       onCitationClick={handleInlineCitationClick}
                     />
                   </div>
@@ -619,12 +653,18 @@ export default function ConceptRevisionPage() {
                                 )}
                               </button>
 
-                              <Link
-                                href={`/revise/${item.concept.id}`}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openPeekConcept(
+                                    item.concept.id,
+                                    formatBilingualLabel(item.concept.name_en, item.concept.name_bn)
+                                  )
+                                }
                                 className="inline-flex items-center gap-1 rounded-lg text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
                               >
-                                Visit topic <ArrowRight className="h-3 w-3" />
-                              </Link>
+                                Quick peek <ArrowRight className="h-3 w-3" />
+                              </button>
                             </div>
 
                             {/* Expanded inline preview so Naimur never loses his place */}
@@ -660,6 +700,16 @@ export default function ConceptRevisionPage() {
           </>
         )}
       </div>
+
+      <ConceptPeekDrawer
+        stack={peekStack}
+        allLinkableConcepts={allConceptsList}
+        onNavigateBack={() => setPeekStack((prev) => prev.slice(0, -1))}
+        onJumpToIndex={(idx) => setPeekStack((prev) => prev.slice(0, idx + 1))}
+        onPushConcept={openPeekConcept}
+        onClose={() => setPeekStack([])}
+        onOpenSource={setPreview}
+      />
 
       <SourcePreviewDrawer source={preview} onClose={() => setPreview(null)} />
     </AppShell>

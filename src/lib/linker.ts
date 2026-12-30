@@ -169,9 +169,6 @@ export async function persistPageExtraction(
         .update({
           aliases: updatedAliases,
           name_bn: updatedNameBn,
-          // Invalidate cached summary so newly uploaded cross-subject facts appear next time
-          cached_summary: null,
-          summary_updated_at: null,
         })
         .eq("id", matched.id)
         .eq("user_id", userId);
@@ -238,7 +235,7 @@ export async function persistPageExtraction(
     }
   }
 
-  // Embed and insert atomic facts in one batch
+  // Embed and insert UNIQUE atomic facts only (skip near-duplicates >= 0.90 cosine similarity)
   const factStatements = extraction.facts.map((f) => f.statement);
   const factEmbeddings = await embedTexts(factStatements);
   const insertedFactIds: string[] = [];
@@ -246,6 +243,23 @@ export async function persistPageExtraction(
   for (let i = 0; i < extraction.facts.length; i++) {
     const f = extraction.facts[i];
     const emb = factEmbeddings[i];
+
+    // Check if essentially identical fact already exists in user's library (avoid repeating info twice)
+    let isDuplicate = false;
+    if (emb && emb.length > 0) {
+      const { data: dupRows } = await supabase.rpc("match_facts", {
+        p_user_id: userId,
+        p_embedding: toPgVectorLiteral(emb),
+        p_threshold: 0.90,
+        p_limit: 1,
+      });
+      if (Array.isArray(dupRows) && dupRows.length > 0) {
+        isDuplicate = true;
+      }
+    }
+    if (isDuplicate) {
+      continue;
+    }
 
     const factPayload: Record<string, unknown> = {
       user_id: userId,
