@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
 
     const { data, error } = await supabase.storage
       .from(STORAGE_BUCKET)
-      .createSignedUrl(path, 300);
+      .createSignedUrl(path, 3600);
 
     if (error || !data) {
       return NextResponse.json(
@@ -23,7 +23,14 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    return NextResponse.json({ url: data.signedUrl });
+    return NextResponse.json(
+      { url: data.signedUrl },
+      {
+        headers: {
+          "Cache-Control": "private, max-age=1800, stale-while-revalidate=600",
+        },
+      }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Preview error" },

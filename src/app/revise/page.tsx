@@ -121,27 +121,53 @@ function ReviseListContent() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/syllabus")
-      .then((r) => r.json())
-      .then((json) => {
-        if (cancelled) return;
-        const rows: TreeSubject[] = json.tree ?? [];
-        setTree(rows);
-        if (!initialSubject && rows.length > 0) {
-          // Auto-expand the first subject that has collected facts (or Bangla by default)
-          const withFacts = rows.find((r) => r.total_facts > 0) ?? rows[0];
-          setOpenSubjects(new Set([withFacts.subject.id]));
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const cached = localStorage.getItem("studynexus-syllabus-tree-v1");
+        if (cached) {
+          const parsed = JSON.parse(cached) as TreeSubject[];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setTree(parsed);
+            if (!initialSubject) {
+              const withFacts = parsed.find((r) => r.total_facts > 0) ?? parsed[0];
+              setOpenSubjects(new Set([withFacts.subject.id]));
+            }
+            setTreeLoading(false);
+          }
         }
-      })
-      .finally(() => {
-        if (!cancelled) setTreeLoading(false);
-      });
+      } catch {
+        // Ignore corrupt cache
+      }
+      fetch("/api/syllabus")
+        .then((r) => r.json())
+        .then((json) => {
+          if (cancelled) return;
+          const rows: TreeSubject[] = json.tree ?? [];
+          setTree(rows);
+          if (rows.length > 0) {
+            try {
+              localStorage.setItem("studynexus-syllabus-tree-v1", JSON.stringify(rows));
+            } catch {
+              // Ignore quota errors
+            }
+          }
+          if (!initialSubject && rows.length > 0) {
+            const withFacts = rows.find((r) => r.total_facts > 0) ?? rows[0];
+            setOpenSubjects((prev) => (prev.size > 0 ? prev : new Set([withFacts.subject.id])));
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setTreeLoading(false);
+        });
+    });
     return () => {
       cancelled = true;
     };
   }, [initialSubject]);
 
   useEffect(() => {
+    if (viewMode !== "all") return;
     const timer = setTimeout(() => {
       setLoading(true);
       const params = new URLSearchParams();
@@ -159,7 +185,7 @@ function ReviseListContent() {
     }, 180);
 
     return () => clearTimeout(timer);
-  }, [query, subjectId, multiOnly]);
+  }, [viewMode, query, subjectId, multiOnly]);
 
   function toggleSubject(id: string) {
     setOpenSubjects((prev) => {

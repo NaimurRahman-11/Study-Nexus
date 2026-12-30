@@ -1,39 +1,27 @@
-import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-export async function proxy(request: NextRequest) {
+/**
+ * Fast, zero-network-latency route guard for page navigations.
+ * Checks for the Supabase Auth cookie locally; full cryptographic verification
+ * via `supabase.auth.getUser()` + RLS runs inside every `/api/*` route handler.
+ */
+function hasSupabaseAuthCookie(request: NextRequest): boolean {
+  return request.cookies
+    .getAll()
+    .some(
+      (c) =>
+        c.name.startsWith("sb-") &&
+        c.name.includes("-auth-token") &&
+        c.value.length > 0
+    );
+}
+
+export function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key || url.includes("YOUR_PROJECT_REF")) {
     return NextResponse.next();
   }
-
-  let response = NextResponse.next({
-    request: {
-      headers: request.headers,
-    },
-  });
-
-  const supabase = createServerClient(url, key, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(cookiesToSet) {
-        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-        response = NextResponse.next({
-          request,
-        });
-        cookiesToSet.forEach(({ name, value, options }) =>
-          response.cookies.set(name, value, options)
-        );
-      },
-    },
-  });
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
 
   const pathname = request.nextUrl.pathname;
   const isPublic =
@@ -43,21 +31,23 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/manifest.webmanifest") ||
     pathname === "/favicon.ico";
 
-  if (!user && !isPublic) {
+  const signedIn = hasSupabaseAuthCookie(request);
+
+  if (!signedIn && !isPublic) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     loginUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(loginUrl);
   }
 
-  if (user && pathname.startsWith("/login")) {
+  if (signedIn && pathname.startsWith("/login")) {
     const homeUrl = request.nextUrl.clone();
     homeUrl.pathname = "/";
     homeUrl.searchParams.delete("next");
     return NextResponse.redirect(homeUrl);
   }
 
-  return response;
+  return NextResponse.next();
 }
 
 export const config = {

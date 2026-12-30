@@ -109,20 +109,27 @@ export async function GET() {
       }))
       .filter((s) => s.concept_a && s.concept_b);
 
-    return NextResponse.json({
-      stats: {
-        books: bookCount ?? 0,
-        pages: pageDoneCount ?? 0,
-        facts: factCount ?? 0,
-        concepts: (concepts ?? []).length,
-        crossSubjectLinks: crossSubjectCount,
-        multiSubjectConcepts: enrichedConcepts.filter((c) => c.subject_count > 1).length,
+    return NextResponse.json(
+      {
+        stats: {
+          books: bookCount ?? 0,
+          pages: pageDoneCount ?? 0,
+          facts: factCount ?? 0,
+          concepts: (concepts ?? []).length,
+          crossSubjectLinks: crossSubjectCount,
+          multiSubjectConcepts: enrichedConcepts.filter((c) => c.subject_count > 1).length,
+        },
+        subjects,
+        topConnected,
+        mergeSuggestions: hydratedSuggestions,
+        recentPages: recentPages ?? [],
       },
-      subjects,
-      topConnected,
-      mergeSuggestions: hydratedSuggestions,
-      recentPages: recentPages ?? [],
-    });
+      {
+        headers: {
+          "Cache-Control": "private, max-age=15, stale-while-revalidate=60",
+        },
+      }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to load dashboard" },

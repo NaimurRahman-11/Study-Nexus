@@ -85,25 +85,48 @@ export default function DashboardPage() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/dashboard")
-      .then(async (res) => {
-        if (res.status === 401) {
-          router.push("/login");
-          return null;
+    // Instant 0ms render from cached dashboard snapshot while refreshing fresh data
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const cached = localStorage.getItem("studynexus-dashboard-v1");
+        if (cached) {
+          const parsed = JSON.parse(cached) as DashboardData;
+          if (parsed?.stats) {
+            setData(parsed);
+            setLoading(false);
+          }
         }
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || "Failed to load dashboard");
-        return json;
-      })
-      .then((json) => {
-        if (!cancelled && json) setData(json);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load dashboard");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+      } catch {
+        // Ignore corrupt cache
+      }
+      fetch("/api/dashboard")
+        .then(async (res) => {
+          if (res.status === 401) {
+            router.push("/login");
+            return null;
+          }
+          const json = await res.json();
+          if (!res.ok) throw new Error(json.error || "Failed to load dashboard");
+          return json;
+        })
+        .then((json) => {
+          if (!cancelled && json) {
+            setData(json);
+            try {
+              localStorage.setItem("studynexus-dashboard-v1", JSON.stringify(json));
+            } catch {
+              // Ignore quota errors
+            }
+          }
+        })
+        .catch((err) => {
+          if (!cancelled) setError(err instanceof Error ? err.message : "Could not load dashboard");
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    });
     return () => {
       cancelled = true;
     };

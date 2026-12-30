@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, ExternalLink, Highlighter, Loader2, X } from "lucide-react";
+import { getCachedSignedUrl } from "@/lib/signed-url-cache";
 
 export interface PreviewSource {
   bookTitle: string;
@@ -33,22 +34,15 @@ export function SourcePreviewDrawer({
     const path = source.storagePath;
     let cancelled = false;
 
-    fetch(`/api/source-preview?path=${encodeURIComponent(path)}`)
-      .then((res) => res.json())
-      .then((data) => {
+    getCachedSignedUrl(path)
+      .then((url) => {
         if (cancelled) return;
-        if (data.url) {
-          setSignedUrl(data.url);
+        if (url) {
+          setSignedUrl(url);
           setError(null);
         } else {
           setSignedUrl(null);
-          setError(data.error || "Could not load source preview.");
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setSignedUrl(null);
-          setError("Network error while loading source preview.");
+          setError("Could not load source preview.");
         }
       })
       .finally(() => {

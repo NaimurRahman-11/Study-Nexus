@@ -9,7 +9,14 @@ export async function GET() {
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const subjects = await ensureDefaultSubjects(supabase, user.id);
-    return NextResponse.json({ subjects });
+    return NextResponse.json(
+      { subjects },
+      {
+        headers: {
+          "Cache-Control": "private, max-age=60, stale-while-revalidate=300",
+        },
+      }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to load subjects" },

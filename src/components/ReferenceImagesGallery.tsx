@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Image as ImageIcon, Loader2, Maximize2 } from "lucide-react";
+import { getCachedSignedUrl } from "@/lib/signed-url-cache";
 import type { PreviewSource } from "@/components/SourcePreviewDrawer";
 import type { FactWithSource } from "@/lib/types";
 
@@ -59,15 +60,8 @@ export function ReferenceImagesGallery({
 
     Promise.all(
       uniqueItems.map(async (item) => {
-        try {
-          const res = await fetch(
-            `/api/source-preview?path=${encodeURIComponent(item.storagePath)}`
-          );
-          const json = await res.json();
-          return [item.storagePath, json.url as string | undefined] as const;
-        } catch {
-          return [item.storagePath, undefined] as const;
-        }
+        const url = await getCachedSignedUrl(item.storagePath);
+        return [item.storagePath, url ?? undefined] as const;
       })
     )
       .then((pairs) => {

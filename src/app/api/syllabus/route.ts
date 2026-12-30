@@ -141,7 +141,14 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json({ tree });
+    return NextResponse.json(
+      { tree },
+      {
+        headers: {
+          "Cache-Control": "private, max-age=20, stale-while-revalidate=60",
+        },
+      }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to load syllabus tree" },
