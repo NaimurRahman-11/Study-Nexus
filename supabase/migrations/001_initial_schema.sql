@@ -243,3 +243,22 @@ create policy "study_sources_update_own" on storage.objects
 drop policy if exists "study_sources_delete_own" on storage.objects;
 create policy "study_sources_delete_own" on storage.objects
   for delete using (bucket_id = 'study-sources' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- Explicit SQL grants for `authenticated` role (RLS still restricts every row to auth.uid())
+grant usage on schema public to authenticated;
+
+grant select, insert, update, delete on table
+  public.subjects,
+  public.books,
+  public.source_pages,
+  public.concepts,
+  public.facts,
+  public.fact_concepts,
+  public.concept_links,
+  public.merge_suggestions
+to authenticated;
+
+grant execute on function public.match_concepts(uuid, vector(768), float, int) to authenticated;
+grant execute on function public.match_facts(uuid, vector(768), float, int) to authenticated;
+
+notify pgrst, 'reload schema';
