@@ -169,6 +169,9 @@ export async function persistPageExtraction(
         .update({
           aliases: updatedAliases,
           name_bn: updatedNameBn,
+          // Invalidate cached summary so newly uploaded cross-subject facts appear next time
+          cached_summary: null,
+          summary_updated_at: null,
         })
         .eq("id", matched.id)
         .eq("user_id", userId);
@@ -282,6 +285,27 @@ export async function persistPageExtraction(
     }
     if (fcRows.length > 0) {
       await supabase.from("fact_concepts").insert(fcRows);
+    }
+
+    // Automatically link primary_concept <-> related_concepts mentioned in the same fact
+    // so every uploaded fact enriches the topic cluster even if Gemini omits an explicit relation.
+    if (primaryId) {
+      for (const relName of f.related_concepts_en) {
+        const relId = resolvedIdByKey.get(normalizeCanonicalKey(relName));
+        if (!relId || relId === primaryId) continue;
+        const { error: autoLinkErr } = await supabase.from("concept_links").upsert(
+          {
+            user_id: userId,
+            source_concept_id: primaryId,
+            target_concept_id: relId,
+            relation_label: "related_to",
+            status: "confirmed",
+            evidence_fact_id: insertedFact.id,
+          },
+          { onConflict: "user_id,source_concept_id,target_concept_id,relation_label", ignoreDuplicates: true }
+        );
+        if (!autoLinkErr) summary.linksInserted += 1;
+      }
     }
   }
 

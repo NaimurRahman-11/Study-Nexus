@@ -79,7 +79,11 @@ export interface ConnectedConceptItem {
   concept: Concept;
   relation_label: string;
   direction: "outgoing" | "incoming";
-  subjects: Array<{ id: string; name: string; color: string }>;
+  source_type: "direct_link" | "semantic_match";
+  is_cross_subject: boolean;
+  why_related: string;
+  books: Array<{ title: string; page_number: number }>;
+  subjects: Array<{ id: string; name: string; name_bn?: string | null; color: string }>;
   facts: FactWithSource[];
 }
 
@@ -88,9 +92,19 @@ export interface RevisionPayload {
   directFacts: FactWithSource[];
   factsBySubject: Array<{
     subject: { id: string; name: string; name_bn: string | null; color: string };
+    books: Array<{
+      book_title: string;
+      facts: FactWithSource[];
+    }>;
     facts: FactWithSource[];
   }>;
   connectedConcepts: ConnectedConceptItem[];
+  clusterStats: {
+    totalSubjects: number;
+    totalBooks: number;
+    crossSubjectSuggestions: number;
+    totalConnectedTopics: number;
+  };
 }
 
 export interface MergeSuggestionItem {
