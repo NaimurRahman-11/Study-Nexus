@@ -55,7 +55,7 @@ export function KnowledgeGraphCanvas({
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-[62vh] min-h-[440px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-950 overflow-hidden"
+      className="relative w-full h-[58svh] sm:h-[66vh] min-h-[380px] bg-slate-950 overflow-hidden"
     >
       <ForceGraph2D
         width={size.width}

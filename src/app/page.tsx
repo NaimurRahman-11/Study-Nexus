@@ -9,7 +9,6 @@ import {
   Check,
   FileText,
   GitMerge,
-  Loader2,
   Network,
   Sparkles,
   UploadCloud,
@@ -40,6 +39,22 @@ interface DashboardData {
     created_at: string;
     book: { id: string; title: string; subject: { id: string; name: string; color: string } };
   }>;
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className="space-y-5 animate-pulse">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {[1, 2, 3, 4].map((n) => (
+          <div key={n} className="surface-card h-24 p-4" />
+        ))}
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="surface-card lg:col-span-2 h-64" />
+        <div className="surface-card h-64" />
+      </div>
+    </div>
+  );
 }
 
 export default function DashboardPage() {
@@ -111,46 +126,58 @@ export default function DashboardPage() {
   return (
     <AppShell>
       <div className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              Study Hub
-            </h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Upload book pages and connect facts across all 10 exam subjects with exact citations.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Link
-              href="/upload"
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 text-sm font-semibold shadow-sm transition-colors"
-            >
-              <UploadCloud className="h-4 w-4" />
-              Upload Pages
-            </Link>
-            <Link
-              href="/revise"
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-4 py-2.5 text-sm font-semibold transition-colors"
-            >
-              <BookOpen className="h-4 w-4" />
-              Revision Mode
-            </Link>
-          </div>
-        </div>
+        {/* Hero Welcome Banner */}
+        <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-600 via-teal-600 to-cyan-700 p-6 sm:p-7 text-white shadow-xl shadow-emerald-900/15">
+          <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
+          <div className="pointer-events-none absolute -left-8 -bottom-16 h-40 w-40 rounded-full bg-cyan-300/15 blur-2xl" />
 
-        {loading && (
-          <div className="flex h-48 items-center justify-center text-slate-500 gap-2">
-            <Loader2 className="h-5 w-5 animate-spin" />
-            Loading your study graph…
+          <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+            <div className="space-y-1.5 max-w-xl">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 backdrop-blur-sm border border-white/20 px-2.5 py-0.5 text-[11px] font-semibold">
+                <Sparkles className="h-3 w-3" /> Cross-Subject Study Hub
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+                Revise smarter, connected.
+              </h1>
+              <p className="text-xs sm:text-sm text-emerald-50/90 leading-relaxed">
+                Snap book pages in Bengali or English — StudyNexus links overlapping facts across all 10 subjects with exact book &amp; page citations.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                href="/upload"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-white text-emerald-700 hover:bg-emerald-50 px-4 py-2.5 text-sm font-semibold shadow-sm active:scale-[0.98] transition-all flex-1 sm:flex-none"
+              >
+                <UploadCloud className="h-4 w-4" />
+                Upload Pages
+              </Link>
+              <Link
+                href="/revise"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-sm border border-white/25 text-white px-4 py-2.5 text-sm font-semibold active:scale-[0.98] transition-all flex-1 sm:flex-none"
+              >
+                <BookOpen className="h-4 w-4" />
+                Revise
+              </Link>
+              <Link
+                href="/graph"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white px-3.5 py-2.5 text-sm font-semibold active:scale-[0.98] transition-all"
+              >
+                <Network className="h-4 w-4" />
+                <span className="hidden sm:inline">Graph</span>
+              </Link>
+            </div>
           </div>
-        )}
+        </section>
+
+        {loading && <DashboardSkeleton />}
 
         {error && (
-          <div className="rounded-2xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 p-5 text-sm text-red-700 dark:text-red-300">
-            <div className="font-semibold mb-1">Setup check needed</div>
+          <div className="surface-card border-red-200 dark:border-red-900 bg-red-50/90 dark:bg-red-950/40 p-5 text-sm text-red-700 dark:text-red-300">
+            <div className="font-semibold mb-1">Database setup check needed</div>
             <p>{error}</p>
             <p className="mt-2 text-xs opacity-80">
-              Make sure `.env.local` has your Supabase keys and you ran `supabase/migrations/001_initial_schema.sql`.
+              Make sure you ran <code>supabase/migrations/001_initial_schema.sql</code> in Supabase&apos;s SQL Editor.
             </p>
           </div>
         )}
@@ -160,25 +187,47 @@ export default function DashboardPage() {
             {/* Stats Row */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
               {[
-                { label: "Books", value: data.stats.books, icon: BookOpen, color: "text-blue-600" },
-                { label: "Pages Read", value: data.stats.pages, icon: FileText, color: "text-emerald-600" },
-                { label: "Atomic Facts", value: data.stats.facts, icon: Sparkles, color: "text-purple-600" },
-                { label: "Cross-Subject Links", value: data.stats.crossSubjectLinks, icon: Network, color: "text-amber-600" },
+                {
+                  label: "Books",
+                  value: data.stats.books,
+                  icon: BookOpen,
+                  tint: "bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400",
+                },
+                {
+                  label: "Pages Read",
+                  value: data.stats.pages,
+                  icon: FileText,
+                  tint: "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400",
+                },
+                {
+                  label: "Atomic Facts",
+                  value: data.stats.facts,
+                  icon: Sparkles,
+                  tint: "bg-purple-50 text-purple-600 dark:bg-purple-950/60 dark:text-purple-400",
+                },
+                {
+                  label: "Cross-Subject Links",
+                  value: data.stats.crossSubjectLinks,
+                  icon: Network,
+                  tint: "bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400",
+                },
               ].map((stat) => {
                 const Icon = stat.icon;
                 return (
                   <div
                     key={stat.label}
-                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-xs"
+                    className="surface-card p-4 sm:p-5 flex items-center justify-between gap-3 transition-transform hover:-translate-y-0.5"
                   >
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <div>
+                      <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
                         {stat.label}
-                      </span>
-                      <Icon className={`h-4 w-4 ${stat.color}`} />
+                      </div>
+                      <div className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+                        {stat.value}
+                      </div>
                     </div>
-                    <div className="text-2xl font-bold text-slate-900 dark:text-white">
-                      {stat.value}
+                    <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${stat.tint}`}>
+                      <Icon className="h-5 w-5" />
                     </div>
                   </div>
                 );
@@ -187,29 +236,29 @@ export default function DashboardPage() {
 
             {/* Suggested Bilingual / Alias Merges */}
             {data.mergeSuggestions.length > 0 && (
-              <div className="rounded-2xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/25 p-5 space-y-3">
-                <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-semibold text-sm">
+              <div className="rounded-3xl border border-amber-300/70 dark:border-amber-700/60 bg-amber-50/80 dark:bg-amber-950/30 backdrop-blur p-5 space-y-3">
+                <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-bold text-sm">
                   <GitMerge className="h-4 w-4" />
                   Confirm Possible Cross-Subject Matches ({data.mergeSuggestions.length})
                 </div>
-                <p className="text-xs text-amber-800/80 dark:text-amber-300/80">
-                  These concepts look very similar across spellings or languages (e.g., &ldquo;Paul Dynasty&rdquo; vs &ldquo;পাল বংশ&rdquo;). Merge them to connect all their facts together.
+                <p className="text-xs text-amber-800/85 dark:text-amber-300/80">
+                  These concepts look similar across spellings or languages (e.g., &ldquo;Paul Dynasty&rdquo; vs &ldquo;পাল বংশ&rdquo;). Merging connects all their facts together.
                 </p>
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {data.mergeSuggestions.map((s) => (
                     <div
                       key={s.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-900/50 p-3"
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-amber-200/80 dark:border-amber-900/60 p-3.5 shadow-xs"
                     >
-                      <div className="text-sm">
-                        <span className="font-semibold">
+                      <div className="text-sm flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-slate-900 dark:text-white">
                           {formatBilingualLabel(s.concept_a.name_en, s.concept_a.name_bn)}
                         </span>
-                        <span className="mx-2 text-slate-400">↔</span>
-                        <span className="font-semibold">
+                        <span className="text-slate-400">↔</span>
+                        <span className="font-semibold text-slate-900 dark:text-white">
                           {formatBilingualLabel(s.concept_b.name_en, s.concept_b.name_bn)}
                         </span>
-                        <span className="ml-2 rounded-full bg-amber-100 dark:bg-amber-900/50 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                        <span className="rounded-full bg-amber-100 dark:bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
                           {Math.round(s.similarity * 100)}% match
                         </span>
                       </div>
@@ -217,15 +266,15 @@ export default function DashboardPage() {
                         <button
                           disabled={busyMergeId === s.id}
                           onClick={() => handleMergeAction(s.id, "accept")}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+                          className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-semibold active:scale-95 transition-all disabled:opacity-50"
                         >
                           <Check className="h-3.5 w-3.5" />
-                          Same — Merge
+                          Merge
                         </button>
                         <button
                           disabled={busyMergeId === s.id}
                           onClick={() => handleMergeAction(s.id, "reject")}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
+                          className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all disabled:opacity-50"
                         >
                           <X className="h-3.5 w-3.5" />
                           Different
@@ -237,34 +286,38 @@ export default function DashboardPage() {
               </div>
             )}
 
-            {/* Most Connected Concepts */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+            {/* Main Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              {/* Most Connected Concepts */}
+              <div className="surface-card lg:col-span-2 p-5 sm:p-6">
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="font-bold text-slate-900 dark:text-white">
+                  <h2 className="font-bold text-base text-slate-900 dark:text-white">
                     Most Connected Concepts
                   </h2>
                   <Link
                     href="/revise"
-                    className="text-xs font-semibold text-emerald-600 hover:underline flex items-center gap-1"
+                    className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
                   >
                     Browse all <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>
 
                 {data.topConnected.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center">
-                    <UploadCloud className="mx-auto h-8 w-8 text-slate-400 mb-2" />
-                    <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                  <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/50 p-8 sm:p-10 text-center">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 mb-3">
+                      <UploadCloud className="h-6 w-6" />
+                    </div>
+                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
                       Your study graph is ready to grow
                     </p>
-                    <p className="text-xs text-slate-500 mt-1 mb-4">
-                      Upload a screenshot of Charyapad from Bengali Literature, then a page about Pala Dynasty from Bangladesh Affairs to watch StudyNexus link them automatically.
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 mb-5 max-w-sm mx-auto leading-relaxed">
+                      Upload a screenshot of Charyapad from Bengali Literature, then a page about Pala Dynasty from Bangladesh Affairs to watch them link automatically.
                     </p>
                     <Link
                       href="/upload"
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 text-white px-4 py-2 text-xs font-semibold"
+                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-5 py-2.5 text-xs font-semibold shadow-sm active:scale-95 transition-all"
                     >
+                      <UploadCloud className="h-4 w-4" />
                       Upload your first page
                     </Link>
                   </div>
@@ -274,34 +327,37 @@ export default function DashboardPage() {
                       <Link
                         key={c.id}
                         href={`/revise/${c.id}`}
-                        className="group rounded-xl border border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-700 p-3.5 transition-colors bg-slate-50/50 dark:bg-slate-950/50"
+                        className="group rounded-2xl border border-slate-200/80 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-600 bg-white/70 dark:bg-slate-950/60 p-4 transition-all hover:-translate-y-0.5 hover:shadow-md flex flex-col justify-between gap-2.5"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="font-semibold text-sm text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
-                            {formatBilingualLabel(c.name_en, c.name_bn)}
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="font-bold text-sm text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 leading-snug">
+                              {formatBilingualLabel(c.name_en, c.name_bn)}
+                            </div>
+                            {c.subject_count > 1 && (
+                              <span className="shrink-0 rounded-full bg-amber-100 dark:bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
+                                {c.subject_count} subj
+                              </span>
+                            )}
                           </div>
-                          {c.subject_count > 1 && (
-                            <span className="shrink-0 rounded-full bg-amber-100 dark:bg-amber-900/50 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
-                              {c.subject_count} subjects
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-2 flex flex-wrap gap-1">
-                          {c.subjects.map((s) => (
-                            <span
-                              key={s.id}
-                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
-                            >
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {c.subjects.map((s) => (
                               <span
-                                className="h-1.5 w-1.5 rounded-full"
-                                style={{ backgroundColor: s.color }}
-                              />
-                              {s.name}
-                            </span>
-                          ))}
+                                key={s.id}
+                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800"
+                              >
+                                <span
+                                  className="h-1.5 w-1.5 rounded-full"
+                                  style={{ backgroundColor: s.color }}
+                                />
+                                {s.name}
+                              </span>
+                            ))}
+                          </div>
                         </div>
-                        <div className="mt-2 text-[11px] text-slate-500">
-                          {c.fact_count} facts · Last revised {formatRelativeDate(c.last_revised_at)}
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
+                          <span>{c.fact_count} facts</span>
+                          <span>Revised {formatRelativeDate(c.last_revised_at)}</span>
                         </div>
                       </Link>
                     ))}
@@ -309,45 +365,49 @@ export default function DashboardPage() {
                 )}
               </div>
 
-              {/* Recent Uploads */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+              {/* Recent Pages */}
+              <div className="surface-card p-5 sm:p-6">
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="font-bold text-slate-900 dark:text-white">Recent Pages</h2>
+                  <h2 className="font-bold text-base text-slate-900 dark:text-white">
+                    Recent Pages
+                  </h2>
                   <Link
                     href="/library"
-                    className="text-xs font-semibold text-emerald-600 hover:underline"
+                    className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
                   >
                     Library
                   </Link>
                 </div>
 
                 {data.recentPages.length === 0 ? (
-                  <p className="text-xs text-slate-500">No pages uploaded yet.</p>
+                  <div className="rounded-xl bg-slate-50/70 dark:bg-slate-950/40 p-5 text-center text-xs text-slate-500">
+                    No pages uploaded yet.
+                  </div>
                 ) : (
                   <ul className="space-y-2.5">
                     {data.recentPages.map((p) => (
                       <li
                         key={p.id}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 dark:border-slate-800 p-2.5 text-xs"
+                        className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-200/70 dark:border-slate-800/80 bg-white/60 dark:bg-slate-950/50 p-3 text-xs"
                       >
                         <div className="min-w-0">
-                          <div className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                          <div className="font-semibold text-slate-800 dark:text-slate-100 truncate">
                             {p.book.title} · p. {p.page_number}
                           </div>
                           <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5">
                             <span
-                              className="h-2 w-2 rounded-full"
+                              className="h-2 w-2 rounded-full shrink-0"
                               style={{ backgroundColor: p.book.subject.color }}
                             />
                             <span className="truncate">{p.book.subject.name}</span>
                           </div>
                         </div>
                         <span
-                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize ${
                             p.status === "done"
-                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300"
                               : p.status === "failed"
-                              ? "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300"
+                              ? "bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-300"
                               : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
                           }`}
                         >
@@ -360,30 +420,32 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {/* 10 Seeded Subjects Overview */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="font-bold text-slate-900 dark:text-white">
+            {/* 10 Subjects Overview */}
+            <div className="surface-card p-5 sm:p-6">
+              <div className="flex items-center justify-between mb-3.5">
+                <h2 className="font-bold text-base text-slate-900 dark:text-white">
                   Your Subjects ({data.subjects.length})
                 </h2>
                 <Link
-                  href="/graph"
-                  className="text-xs font-semibold text-emerald-600 hover:underline flex items-center gap-1"
+                  href="/library"
+                  className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
                 >
-                  Open Knowledge Graph <ArrowRight className="h-3.5 w-3.5" />
+                  Manage <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar sm:flex-wrap sm:overflow-visible">
                 {data.subjects.map((s) => (
                   <Link
                     key={s.id}
                     href={`/revise?subjectId=${s.id}`}
-                    className="inline-flex items-center gap-2 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 hover:border-emerald-400 px-3 py-1.5 text-xs font-medium transition-colors"
+                    className="shrink-0 inline-flex items-center gap-2 rounded-full border border-slate-200/90 dark:border-slate-700/80 bg-white/80 dark:bg-slate-950/70 hover:border-emerald-400 dark:hover:border-emerald-600 px-3.5 py-2 text-xs font-medium active:scale-95 transition-all"
                   >
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: s.color }} />
+                    <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: s.color }} />
                     <span>{s.name}</span>
                     {s.name_bn && (
-                      <span className="text-slate-400 hidden sm:inline">· {s.name_bn}</span>
+                      <span className="text-slate-400 dark:text-slate-500 hidden md:inline">
+                        · {s.name_bn}
+                      </span>
                     )}
                   </Link>
                 ))}

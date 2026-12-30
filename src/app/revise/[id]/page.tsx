@@ -119,23 +119,23 @@ export default function ConceptRevisionPage() {
 
   return (
     <AppShell>
-      <div className="space-y-6 max-w-4xl">
+      <div className="space-y-6 max-w-4xl mx-auto">
         <Link
           href="/revise"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-emerald-600"
+          className="inline-flex items-center gap-1.5 rounded-full bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-emerald-600 transition-colors"
         >
-          <ArrowLeft className="h-3.5 w-3.5" /> Back to Revision List
+          <ArrowLeft className="h-3.5 w-3.5" /> All Concepts
         </Link>
 
         {loading && (
-          <div className="flex h-48 items-center justify-center text-slate-500 gap-2">
-            <Loader2 className="h-5 w-5 animate-spin" />
+          <div className="flex h-48 items-center justify-center text-slate-500 gap-2 text-sm">
+            <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
             Gathering connected facts across subjects…
           </div>
         )}
 
         {error && (
-          <div className="rounded-2xl bg-red-50 dark:bg-red-950/40 p-5 text-sm text-red-700 dark:text-red-300">
+          <div className="surface-card border-red-200 dark:border-red-900 bg-red-50/90 dark:bg-red-950/40 p-5 text-sm text-red-700 dark:text-red-300">
             {error}
           </div>
         )}
@@ -143,31 +143,31 @@ export default function ConceptRevisionPage() {
         {data && (
           <>
             {/* Concept Header Card */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs space-y-4">
+            <div className="surface-card p-5 sm:p-7 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
                     <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                       {CATEGORY_LABELS[data.concept.category] ?? data.concept.category}
                     </span>
                     {data.factsBySubject.length > 1 && (
-                      <span className="rounded-full bg-amber-100 dark:bg-amber-900/50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:text-amber-200">
+                      <span className="rounded-full bg-amber-100 dark:bg-amber-900/60 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:text-amber-200">
                         Connected across {data.factsBySubject.length} subjects
                       </span>
                     )}
                   </div>
-                  <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white leading-tight">
+                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
                     {formatBilingualLabel(data.concept.name_en, data.concept.name_bn)}
                   </h1>
                   {data.concept.aliases.length > 0 && (
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1.5 text-xs text-slate-500">
                       Also known as: {data.concept.aliases.join(" · ")}
                     </p>
                   )}
                 </div>
 
                 {/* Confidence Selector */}
-                <div className="flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-950 p-1 self-start">
+                <div className="grid grid-cols-3 sm:flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 p-1 w-full sm:w-auto shrink-0">
                   {CONFIDENCE_LEVELS.map((lvl) => {
                     const active = data.concept.confidence === lvl;
                     return (
@@ -175,13 +175,13 @@ export default function ConceptRevisionPage() {
                         key={lvl}
                         disabled={savingConf}
                         onClick={() => updateConfidence(lvl)}
-                        className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold capitalize transition-colors ${
+                        className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold capitalize transition-all ${
                           active
                             ? lvl === "mastered"
-                              ? "bg-emerald-600 text-white"
+                              ? "bg-emerald-600 text-white shadow-sm"
                               : lvl === "learning"
-                              ? "bg-amber-500 text-white"
-                              : "bg-slate-700 text-white"
+                              ? "bg-amber-500 text-white shadow-sm"
+                              : "bg-slate-700 text-white shadow-sm"
                             : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
                         }`}
                       >
@@ -193,28 +193,28 @@ export default function ConceptRevisionPage() {
               </div>
 
               {/* Action Toolbar */}
-              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-2 pt-4 border-t border-slate-200/70 dark:border-slate-800">
                 <button
                   onClick={() => generateUnifiedNote(false)}
                   disabled={synthesizing}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-semibold transition-colors disabled:opacity-60"
+                  className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white px-4 py-2.5 text-xs font-semibold shadow-sm active:scale-95 transition-all disabled:opacity-60"
                 >
                   {synthesizing ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
                     <Sparkles className="h-3.5 w-3.5" />
                   )}
-                  {summaryText ? "View Cached Note" : "Synthesize Unified Revision Note"}
+                  {summaryText ? "View Cached Note" : "Synthesize Unified Note"}
                 </button>
 
                 {summaryText && (
                   <button
                     onClick={() => generateUnifiedNote(true)}
                     disabled={synthesizing}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    Refresh Note
+                    Refresh
                   </button>
                 )}
 
@@ -223,35 +223,33 @@ export default function ConceptRevisionPage() {
                     setHideMode((v) => !v);
                     setRevealedIds(new Set());
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition-all active:scale-95 ${
                     hideMode
-                      ? "border-purple-400 bg-purple-50 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300"
+                      ? "border-purple-400 bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300"
                       : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                   }`}
                 >
                   {hideMode ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                  {hideMode ? "Active Recall ON" : "Active Recall Mode"}
+                  {hideMode ? "Recall ON" : "Active Recall"}
                 </button>
 
                 <button
                   onClick={() => updateConfidence(data.concept.confidence)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                  Mark Revised Now
+                  Mark Revised
                 </button>
               </div>
             </div>
 
             {/* Unified Cached AI Revision Note */}
             {summaryText && (
-              <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/15 p-5 shadow-xs">
-                <div className="flex items-center justify-between mb-2">
-                  <h2 className="text-sm font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-                    <Sparkles className="h-4 w-4" />
-                    Unified Revision Sheet (Cited &amp; Cached)
-                  </h2>
-                </div>
+              <div className="rounded-3xl border border-emerald-200/90 dark:border-emerald-800/70 bg-emerald-50/65 dark:bg-emerald-950/25 backdrop-blur p-5 sm:p-6 shadow-sm">
+                <h2 className="text-sm font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5 mb-2">
+                  <Sparkles className="h-4 w-4" />
+                  Unified Revision Sheet (Cited &amp; Cached)
+                </h2>
                 <MarkdownNote content={summaryText} />
               </div>
             )}
@@ -267,37 +265,34 @@ export default function ConceptRevisionPage() {
                 <p className="text-sm text-slate-500">No direct facts attached yet.</p>
               ) : (
                 data.factsBySubject.map((group) => (
-                  <section
-                    key={group.subject.id}
-                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs"
-                  >
+                  <section key={group.subject.id} className="surface-card overflow-hidden">
                     <div
-                      className="flex items-center justify-between px-5 py-3 border-b border-slate-100 dark:border-slate-800"
+                      className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200/70 dark:border-slate-800 bg-white/50 dark:bg-slate-950/40"
                       style={{ borderLeftWidth: 4, borderLeftColor: group.subject.color }}
                     >
                       <div className="font-bold text-sm text-slate-900 dark:text-white">
                         {group.subject.name}
                         {group.subject.name_bn && (
-                          <span className="ml-2 font-normal text-slate-500">
+                          <span className="ml-2 font-normal text-slate-500 hidden sm:inline">
                             · {group.subject.name_bn}
                           </span>
                         )}
                       </div>
-                      <span className="text-[11px] font-medium text-slate-500">
-                        {group.facts.length} fact(s)
+                      <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                        {group.facts.length}
                       </span>
                     </div>
 
-                    <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                    <ul className="divide-y divide-slate-200/60 dark:divide-slate-800/80">
                       {group.facts.map((fact) => {
                         const hidden = hideMode && !revealedIds.has(fact.id);
                         return (
-                          <li key={fact.id} className="px-5 py-3.5 space-y-2">
+                          <li key={fact.id} className="px-5 py-4 space-y-2.5">
                             <div
                               onClick={() => hidden && toggleReveal(fact.id)}
-                              className={`text-sm leading-relaxed ${
+                              className={`text-sm leading-relaxed transition-all ${
                                 hidden
-                                  ? "blur-sm select-none cursor-pointer bg-slate-100 dark:bg-slate-800 rounded-lg px-2 py-1"
+                                  ? "blur-sm select-none cursor-pointer bg-slate-100 dark:bg-slate-800/80 rounded-xl px-3 py-2"
                                   : "text-slate-800 dark:text-slate-100"
                               }`}
                             >
@@ -306,20 +301,20 @@ export default function ConceptRevisionPage() {
                             <div className="flex flex-wrap items-center gap-2">
                               <button
                                 onClick={() => openFactSource(fact)}
-                                className="citation-chip bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-emerald-950/60 dark:hover:text-emerald-300 border border-slate-200 dark:border-slate-700 transition-colors"
+                                className="citation-chip bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-emerald-950/70 dark:hover:text-emerald-300 border border-slate-200/80 dark:border-slate-700 active:scale-95 transition-all"
                               >
                                 <FileText className="h-3 w-3" />
                                 {fact.book_title} — p. {fact.page_number}
                               </button>
                               {fact.importance >= 4 && (
-                                <span className="rounded-full bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 px-2 py-0.5 text-[10px] font-semibold">
+                                <span className="rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200/70 dark:border-rose-900 px-2.5 py-0.5 text-[10px] font-bold">
                                   High Yield
                                 </span>
                               )}
                               {hidden && (
                                 <button
                                   onClick={() => toggleReveal(fact.id)}
-                                  className="text-[11px] font-semibold text-purple-600 hover:underline"
+                                  className="text-[11px] font-semibold text-purple-600 dark:text-purple-400 hover:underline"
                                 >
                                   Tap to reveal
                                 </button>
@@ -344,13 +339,10 @@ export default function ConceptRevisionPage() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {data.connectedConcepts.map((item) => (
-                    <div
-                      key={item.concept.id}
-                      className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-xs"
-                    >
+                    <div key={item.concept.id} className="surface-card p-5 space-y-3">
                       <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="text-[10px] uppercase tracking-wide font-semibold text-amber-600 dark:text-amber-400">
+                        <div className="min-w-0">
+                          <div className="text-[10px] uppercase tracking-wider font-bold text-amber-600 dark:text-amber-400">
                             {item.direction === "outgoing" ? "→" : "←"}{" "}
                             {formatRelationLabel(item.relation_label)}
                           </div>
@@ -363,7 +355,7 @@ export default function ConceptRevisionPage() {
                         </div>
                         <Link
                           href={`/revise/${item.concept.id}`}
-                          className="shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[10px] font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                          className="shrink-0 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
                         >
                           Open →
                         </Link>
@@ -373,7 +365,7 @@ export default function ConceptRevisionPage() {
                         {item.subjects.map((s) => (
                           <span
                             key={s.id}
-                            className="inline-flex items-center gap-1 rounded-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 px-2 py-0.5 text-[10px]"
+                            className="inline-flex items-center gap-1 rounded-full bg-slate-50 dark:bg-slate-950/70 border border-slate-200/80 dark:border-slate-800 px-2 py-0.5 text-[10px]"
                           >
                             <span
                               className="h-1.5 w-1.5 rounded-full"
@@ -385,13 +377,16 @@ export default function ConceptRevisionPage() {
                       </div>
 
                       {item.facts.length > 0 && (
-                        <ul className="space-y-2 border-t border-slate-100 dark:border-slate-800 pt-2.5">
+                        <ul className="space-y-2.5 border-t border-slate-200/70 dark:border-slate-800 pt-3">
                           {item.facts.slice(0, 3).map((f) => (
-                            <li key={f.id} className="text-xs text-slate-700 dark:text-slate-300 space-y-1">
+                            <li
+                              key={f.id}
+                              className="text-xs text-slate-700 dark:text-slate-300 space-y-1.5"
+                            >
                               <p className="leading-relaxed">{f.statement}</p>
                               <button
                                 onClick={() => openFactSource(f)}
-                                className="citation-chip bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-emerald-600"
+                                className="citation-chip bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-emerald-600 active:scale-95 transition-all"
                               >
                                 <FileText className="h-2.5 w-2.5" />
                                 {f.book_title} — p. {f.page_number}
