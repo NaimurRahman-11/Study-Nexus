@@ -20,6 +20,7 @@ import {
   SourcePreviewDrawer,
   type PreviewSource,
 } from "@/components/SourcePreviewDrawer";
+import { TopicFigureCard } from "@/components/TopicFigureCard";
 import { filterLinkTerms, formatBilingualLabel, isHighValueLinkEntity } from "@/lib/normalize";
 import type { FactWithSource, Subject } from "@/lib/types";
 
@@ -303,12 +304,18 @@ export default function TopicHandNotePage() {
               /* Clean Book-Style Persistent Hand-Note + Inline Reference Images */
               <div className="surface-card p-6 sm:p-8 space-y-2">
                 {contentToShow && (
-                  <MarkdownNote
-                    content={contentToShow}
-                    linkableConcepts={allLinkables}
-                    onConceptClick={openPeek}
-                    onCitationClick={handleCitationClick}
-                  />
+                  <div className="flow-root">
+                    <TopicFigureCard
+                      nameEn={data.topic.title_en}
+                      nameBn={data.topic.title_bn}
+                    />
+                    <MarkdownNote
+                      content={contentToShow}
+                      linkableConcepts={allLinkables}
+                      onConceptClick={openPeek}
+                      onCitationClick={handleCitationClick}
+                    />
+                  </div>
                 )}
 
                 <ReferenceImagesGallery

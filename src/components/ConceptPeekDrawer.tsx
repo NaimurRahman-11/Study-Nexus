@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { MarkdownNote, type LinkableConcept } from "@/components/MarkdownNote";
 import type { PreviewSource } from "@/components/SourcePreviewDrawer";
+import { TopicFigureCard } from "@/components/TopicFigureCard";
 import { CATEGORY_LABELS } from "@/lib/constants";
 import { filterLinkTerms, formatBilingualLabel, isHighValueLinkEntity } from "@/lib/normalize";
 import type { FactWithSource, RevisionPayload } from "@/lib/types";
@@ -348,23 +349,29 @@ export function ConceptPeekDrawer({
               </div>
 
               {contentToRender ? (
-                <MarkdownNote
-                  content={contentToRender}
-                  linkableConcepts={innerLinkables}
-                  onConceptClick={(cid, lbl) => onPushConcept(cid, lbl)}
-                  onCitationClick={(bookTitle, pageNum) => {
-                    const match =
-                      activePayload.directFacts.find(
-                        (f) =>
-                          f.book_title.toLowerCase() === bookTitle.toLowerCase() &&
-                          f.page_number === pageNum
-                      ) ??
-                      fallbackReadable?.sourceLookup.get(
-                        `${bookTitle.toLowerCase()}|${pageNum}`
-                      );
-                    if (match) handleOpenFact(match);
-                  }}
-                />
+                <div className="flow-root">
+                  <TopicFigureCard
+                    nameEn={activePayload.concept.name_en}
+                    nameBn={activePayload.concept.name_bn}
+                  />
+                  <MarkdownNote
+                    content={contentToRender}
+                    linkableConcepts={innerLinkables}
+                    onConceptClick={(cid, lbl) => onPushConcept(cid, lbl)}
+                    onCitationClick={(bookTitle, pageNum) => {
+                      const match =
+                        activePayload.directFacts.find(
+                          (f) =>
+                            f.book_title.toLowerCase() === bookTitle.toLowerCase() &&
+                            f.page_number === pageNum
+                        ) ??
+                        fallbackReadable?.sourceLookup.get(
+                          `${bookTitle.toLowerCase()}|${pageNum}`
+                        );
+                      if (match) handleOpenFact(match);
+                    }}
+                  />
+                </div>
               ) : (
                 <p className="text-sm text-slate-500">
                   No direct notes stored for this topic yet.

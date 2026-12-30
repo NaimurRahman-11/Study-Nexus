@@ -16,8 +16,8 @@ export interface PreparedPageFile {
  */
 export async function compressImageFile(
   file: File,
-  maxDimension = 1600,
-  quality = 0.82
+  maxDimension = 2048,
+  quality = 0.9
 ): Promise<PreparedPageFile> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));

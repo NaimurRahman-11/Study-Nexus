@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -16,8 +17,10 @@ import {
   Layers,
   Link2,
   Loader2,
+  Pencil,
   RefreshCw,
   Sparkles,
+  X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ConceptPeekDrawer, type PeekEntry } from "@/components/ConceptPeekDrawer";
@@ -27,6 +30,7 @@ import {
   SourcePreviewDrawer,
   type PreviewSource,
 } from "@/components/SourcePreviewDrawer";
+import { TopicFigureCard } from "@/components/TopicFigureCard";
 import { CATEGORY_LABELS, CONFIDENCE_LEVELS, type ConfidenceLevel } from "@/lib/constants";
 import { filterLinkTerms, formatBilingualLabel, isHighValueLinkEntity } from "@/lib/normalize";
 import type { ConnectedConceptItem, FactWithSource, RevisionPayload } from "@/lib/types";
@@ -51,6 +55,44 @@ export default function ConceptRevisionPage() {
   const [peekedIds, setPeekedIds] = useState<Set<string>>(new Set());
   const [peekStack, setPeekStack] = useState<PeekEntry[]>([]);
   const [allConceptsList, setAllConceptsList] = useState<LinkableConcept[]>([]);
+  const [editingFactId, setEditingFactId] = useState<string | null>(null);
+  const [editingStatement, setEditingStatement] = useState("");
+  const [savingFact, setSavingFact] = useState(false);
+
+  async function saveFactEdit(factId: string) {
+    if (!editingStatement.trim() || !data) return;
+    setSavingFact(true);
+    try {
+      const res = await fetch(`/api/facts/${factId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ statement: editingStatement.trim() }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Could not save edit.");
+      const updated = json.fact.statement as string;
+      setData({
+        ...data,
+        directFacts: data.directFacts.map((f) =>
+          f.id === factId ? { ...f, statement: updated } : f
+        ),
+        factsBySubject: data.factsBySubject.map((g) => ({
+          ...g,
+          facts: g.facts.map((f) => (f.id === factId ? { ...f, statement: updated } : f)),
+          books: g.books.map((b) => ({
+            ...b,
+            facts: b.facts.map((f) => (f.id === factId ? { ...f, statement: updated } : f)),
+          })),
+        })),
+      });
+      setEditingFactId(null);
+      setEditingStatement("");
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to save edit.");
+    } finally {
+      setSavingFact(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -428,12 +470,18 @@ export default function ConceptRevisionPage() {
                         Click <span className="text-emerald-600 dark:text-emerald-400 underline decoration-dotted">underlined words</span> to peek · tap numbers for sources
                       </span>
                     </div>
-                    <MarkdownNote
-                      content={summaryText}
-                      linkableConcepts={allConceptsList}
-                      onConceptClick={openPeekConcept}
-                      onCitationClick={handleInlineCitationClick}
-                    />
+                    <div className="flow-root">
+                      <TopicFigureCard
+                        nameEn={data.concept.name_en}
+                        nameBn={data.concept.name_bn}
+                      />
+                      <MarkdownNote
+                        content={summaryText}
+                        linkableConcepts={allConceptsList}
+                        onConceptClick={openPeekConcept}
+                        onCitationClick={handleInlineCitationClick}
+                      />
+                    </div>
                     <ReferenceImagesGallery
                       facts={data.directFacts}
                       onOpenSource={setPreview}
@@ -510,16 +558,47 @@ export default function ConceptRevisionPage() {
                                       key={fact.id}
                                       className="rounded-2xl border border-slate-200/70 dark:border-slate-800/80 bg-white/75 dark:bg-slate-950/55 p-3.5 sm:p-4 space-y-2.5"
                                     >
-                                      <div
-                                        onClick={() => hidden && toggleReveal(fact.id)}
-                                        className={`text-sm leading-relaxed transition-all ${
-                                          hidden
-                                            ? "blur-sm select-none cursor-pointer bg-slate-100 dark:bg-slate-800/80 rounded-xl px-3 py-2"
-                                            : "text-slate-800 dark:text-slate-100"
-                                        }`}
-                                      >
-                                        {fact.statement}
-                                      </div>
+                                      {editingFactId === fact.id ? (
+                                        <div className="space-y-2">
+                                          <textarea
+                                            value={editingStatement}
+                                            onChange={(e) => setEditingStatement(e.target.value)}
+                                            rows={3}
+                                            className="w-full rounded-xl border border-emerald-400 bg-white dark:bg-slate-900 p-2.5 text-sm outline-none focus:ring-2 focus:ring-emerald-500/30"
+                                          />
+                                          <div className="flex items-center gap-2">
+                                            <button
+                                              type="button"
+                                              disabled={savingFact}
+                                              onClick={() => saveFactEdit(fact.id)}
+                                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 text-white px-3 py-1 text-xs font-semibold disabled:opacity-50"
+                                            >
+                                              <Check className="h-3.5 w-3.5" /> Save
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setEditingFactId(null);
+                                                setEditingStatement("");
+                                              }}
+                                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1 text-xs text-slate-600 dark:text-slate-300"
+                                            >
+                                              <X className="h-3.5 w-3.5" /> Cancel
+                                            </button>
+                                          </div>
+                                        </div>
+                                      ) : (
+                                        <div
+                                          onClick={() => hidden && toggleReveal(fact.id)}
+                                          className={`text-sm leading-relaxed transition-all ${
+                                            hidden
+                                              ? "blur-sm select-none cursor-pointer bg-slate-100 dark:bg-slate-800/80 rounded-xl px-3 py-2"
+                                              : "text-slate-800 dark:text-slate-100"
+                                          }`}
+                                        >
+                                          {fact.statement}
+                                        </div>
+                                      )}
                                       <div className="flex flex-wrap items-center gap-2">
                                         <button
                                           onClick={() => openFactSource(fact)}
@@ -528,6 +607,20 @@ export default function ConceptRevisionPage() {
                                           <FileText className="h-3 w-3" />
                                           {fact.book_title} — p. {fact.page_number}
                                         </button>
+                                        {editingFactId !== fact.id && !hidden && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setEditingFactId(fact.id);
+                                              setEditingStatement(fact.statement);
+                                            }}
+                                            title="Fix misread digit or typo"
+                                            className="citation-chip bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-emerald-600 border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition-all"
+                                          >
+                                            <Pencil className="h-2.5 w-2.5" />
+                                            Edit
+                                          </button>
+                                        )}
                                         {fact.importance >= 4 && (
                                           <span className="rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200/70 dark:border-rose-900 px-2.5 py-0.5 text-[10px] font-bold">
                                             High Yield
