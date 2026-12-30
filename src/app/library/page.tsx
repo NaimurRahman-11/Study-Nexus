@@ -3,14 +3,28 @@
 import { useEffect, useState } from "react";
 import {
   BookOpen,
+  Check,
+  CheckCircle2,
   Library,
   Loader2,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import type { Subject } from "@/lib/types";
+
+interface AuditCorrectionUI {
+  factId: string;
+  bookTitle: string;
+  pageNumber: number;
+  originalStatement: string;
+  correctedStatement: string;
+  correctedExcerpt: string | null;
+  reason: string;
+  applied?: boolean;
+}
 
 interface LibraryBook {
   id: string;
@@ -35,6 +49,78 @@ export default function LibraryPage() {
   const [newSubjBn, setNewSubjBn] = useState("");
   const [newSubjColor, setNewSubjColor] = useState("#059669");
   const [retryingPageId, setRetryingPageId] = useState<string | null>(null);
+  const [auditing, setAuditing] = useState(false);
+  const [auditProgress, setAuditProgress] = useState<{ done: number; total: number; facts: number; failed: number } | null>(null);
+  const [auditIssues, setAuditIssues] = useState<AuditCorrectionUI[]>([]);
+  const [auditDone, setAuditDone] = useState(false);
+
+  async function runFullAudit() {
+    const donePages = books.flatMap((b) =>
+      b.pages.filter((p) => p.status === "done").map((p) => ({ ...p, bookTitle: b.title }))
+    );
+    if (donePages.length === 0) return;
+    setAuditing(true);
+    setAuditDone(false);
+    setAuditIssues([]);
+    let factsChecked = 0;
+    let failedPages = 0;
+    const found: AuditCorrectionUI[] = [];
+
+    for (let i = 0; i < donePages.length; i++) {
+      const p = donePages[i];
+      setAuditProgress({ done: i, total: donePages.length, facts: factsChecked, failed: failedPages });
+      try {
+        const res = await fetch("/api/audit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pageId: p.id }),
+        });
+        if (res.ok) {
+          const json = await res.json();
+          factsChecked += json.checkedCount ?? 0;
+          for (const c of json.corrections ?? []) {
+            found.push({
+              ...c,
+              bookTitle: json.bookTitle ?? p.bookTitle,
+              pageNumber: json.pageNumber ?? p.page_number,
+            });
+          }
+          setAuditIssues([...found]);
+        } else {
+          failedPages += 1;
+        }
+      } catch {
+        failedPages += 1;
+      }
+      await new Promise((r) => setTimeout(r, 700));
+    }
+
+    setAuditProgress({ done: donePages.length, total: donePages.length, facts: factsChecked, failed: failedPages });
+    setAuditing(false);
+    setAuditDone(true);
+  }
+
+  async function applyAuditFix(issue: AuditCorrectionUI) {
+    const res = await fetch(`/api/facts/${issue.factId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        statement: issue.correctedStatement,
+        ...(issue.correctedExcerpt ? { excerpt: issue.correctedExcerpt } : {}),
+      }),
+    });
+    if (res.ok) {
+      setAuditIssues((prev) =>
+        prev.map((it) => (it.factId === issue.factId ? { ...it, applied: true } : it))
+      );
+    }
+  }
+
+  async function applyAllAuditFixes() {
+    for (const issue of auditIssues.filter((i) => !i.applied)) {
+      await applyAuditFix(issue);
+    }
+  }
 
   async function loadAll() {
     setLoading(true);
@@ -116,17 +202,106 @@ export default function LibraryPage() {
   return (
     <AppShell>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-              <Library className="h-5 w-5" />
-            </span>
-            Library &amp; Subjects
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1.5">
-            Manage uploaded books, retry any rate-limited pages, and customize your exam subjects.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
+              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                <Library className="h-5 w-5" />
+              </span>
+              Library &amp; Subjects
+            </h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1.5">
+              Manage uploaded books, verify digits/content against original images, and customize subjects.
+            </p>
+          </div>
+          {books.some((b) => b.pages.some((p) => p.status === "done")) && (
+            <button
+              type="button"
+              disabled={auditing}
+              onClick={runFullAudit}
+              className="self-start sm:self-auto inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white px-4 py-2.5 text-xs font-bold shadow-sm active:scale-95 transition-all disabled:opacity-60"
+            >
+              {auditing ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ShieldCheck className="h-4 w-4" />
+              )}
+              {auditing && auditProgress
+                ? `Verifying ${auditProgress.done}/${auditProgress.total}…`
+                : "Verify All Content"}
+            </button>
+          )}
         </div>
+
+        {/* Validation Audit Report */}
+        {(auditing || auditDone) && (
+          <section className="surface-card p-5 space-y-3 border-emerald-300/70 dark:border-emerald-800/70">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                {auditing ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
+                ) : auditIssues.length === 0 ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                ) : (
+                  <ShieldCheck className="h-4 w-4 text-amber-500" />
+                )}
+                <span>
+                  {auditing
+                    ? `Checking digits & accuracy (${auditProgress?.done ?? 0}/${auditProgress?.total ?? 0} pages, ${auditProgress?.facts ?? 0} facts)…`
+                    : auditIssues.length === 0
+                    ? `Verified ${auditProgress?.facts ?? 0} facts across ${auditProgress?.total ?? 0} page(s) — zero mismatches found!${auditProgress?.failed ? ` (${auditProgress.failed} page(s) could not be checked — retry in a moment.)` : ""}`
+                    : `Found ${auditIssues.length} mismatch(es) across ${auditProgress?.total ?? 0} page(s)${auditProgress?.failed ? ` (${auditProgress.failed} page(s) failed to check)` : ""}`}
+                </span>
+              </div>
+              {auditIssues.some((i) => !i.applied) && !auditing && (
+                <button
+                  type="button"
+                  onClick={applyAllAuditFixes}
+                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  Apply All Fixes
+                </button>
+              )}
+            </div>
+
+            {auditIssues.length > 0 && (
+              <div className="space-y-2.5">
+                {auditIssues.map((issue) => (
+                  <div
+                    key={issue.factId}
+                    className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/60 dark:bg-amber-950/25 p-3.5 text-xs space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-amber-900 dark:text-amber-200">
+                        {issue.bookTitle}, p. {issue.pageNumber} — {issue.reason}
+                      </span>
+                      {issue.applied ? (
+                        <span className="inline-flex items-center gap-1 font-bold text-emerald-600">
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Fixed
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => applyAuditFix(issue)}
+                          className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-bold"
+                        >
+                          Apply Fix
+                        </button>
+                      )}
+                    </div>
+                    <div className="text-red-700 dark:text-red-300 line-through opacity-80">
+                      {issue.originalStatement}
+                    </div>
+                    <div className="text-emerald-800 dark:text-emerald-300 font-semibold">
+                      {issue.correctedStatement}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         {/* Books List */}
         <section className="space-y-3.5">

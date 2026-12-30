@@ -256,7 +256,9 @@ export async function embedTexts(texts: string[]): Promise<number[][]> {
 }
 
 /**
- * Synthesizes a single-sitting cross-subject revision sheet with inline [Book, p. X] citations.
+ * Synthesizes a clean verbatim book-style revision chapter with inline [^N] footnote citations.
+ * Preserves exact wording & digits from uploaded book excerpts in flowing paragraphs (no bullet spam),
+ * deduplicates repeated lines, and only adds connected cross-subject context in a brief separate paragraph.
  */
 export async function synthesizeRevisionNote(
   concept: Concept,
@@ -266,7 +268,7 @@ export async function synthesizeRevisionNote(
 ): Promise<string> {
   const ai = getGeminiClient();
 
-  // Build deduplicated compact numbered source legend so prose stays ULTRA clean!
+  // Build deduplicated compact numbered source legend so prose stays clean and readable
   const sourceIndexMap = new Map<string, number>();
   const sourceLegend: string[] = [];
   const getSourceTag = (f: FactWithSource) => {
@@ -280,38 +282,50 @@ export async function synthesizeRevisionNote(
     return `[^${idx}]`;
   };
 
-  const factLines = directFacts.map((f) => `- ${f.statement} ${getSourceTag(f)}`);
+  // Prefer verbatim excerpt from the uploaded book image when available, falling back to statement
+  const seenText = new Set<string>();
+  const factLines: string[] = [];
+  for (const f of directFacts) {
+    const exact = (f.excerpt?.trim() || f.statement.trim()).replace(/\s+/g, " ");
+    const norm = exact.toLowerCase();
+    if (!exact || seenText.has(norm)) continue;
+    seenText.add(norm);
+    factLines.push(`${exact} ${getSourceTag(f)}`);
+  }
 
-  const connectedLines = connectedSummary.flatMap((c) =>
-    c.topFacts.map((f) => `- (${c.name}) ${f.statement} ${getSourceTag(f)}`)
-  );
+  const connectedLines: string[] = [];
+  for (const c of connectedSummary) {
+    for (const f of c.topFacts) {
+      const exact = (f.excerpt?.trim() || f.statement.trim()).replace(/\s+/g, " ");
+      const norm = exact.toLowerCase();
+      if (!exact || seenText.has(norm)) continue;
+      seenText.add(norm);
+      connectedLines.push(`[${c.name}] ${exact} ${getSourceTag(f)}`);
+    }
+  }
 
   const prompt = [
     existingNote
-      ? `You are ENRICHING an existing high-yield BCS hand-note. Keep its clean structure, REMOVE any vague filler or duplicate facts, and smoothly integrate ONLY genuinely new concrete exam facts.`
-      : `You are an expert BCS mentor writing a **high-yield, interactive hand-note** (NOT a generic essay!).`,
+      ? `You are UPDATING an existing book-style revision chapter. Keep all previously captured unique sentences, REMOVE any duplicates or choppy bullets, rewrite into smooth book paragraphs using the exact wording below, and add ONLY genuinely new unique sentences.`
+      : `You are assembling a clean, **book-style revision chapter** directly from the user's uploaded book pages.`,
     `Topic: ${concept.name_bn ? `${concept.name_bn} (${concept.name_en})` : concept.name_en}`,
-    existingNote ? `\nExisting Hand-Note (preserve & enrich — no duplicates, no fluff):\n${existingNote}\n` : "",
+    existingNote ? `\nExisting Chapter (preserve unique exact sentences; remove any repetition):\n${existingNote}\n` : "",
     ``,
-    `Unique Notes Collected From Uploaded Books:`,
+    `Exact Verbatim Passages From Uploaded Books (use these word-for-word, preserving exact digits & spelling):`,
     factLines.length ? factLines.join("\n") : "(none)",
     ``,
-    `Connected High-Value Context (only include if genuinely relevant to exams):`,
+    `Connected Passages From Other Topics / Subjects (put ONLY in ## Connected Notes if present):`,
     connectedLines.length ? connectedLines.join("\n") : "(none)",
     ``,
-    `STRICT Hand-Note Rules:`,
-    `- **Preserve every unique fact** from the uploaded notes above — the user intentionally uploaded them so they don't forget them! Combine duplicates cleanly so nothing is repeated twice, and NEVER drop a unique fact.`,
-    `- Structure clearly for fast, effective re-revision:`,
-    `  1. **## Overview** — 1–2 crisp sentences capturing the core idea.`,
-    `  2. **## Key Exam Facts** — short labeled points (e.g., **আবিষ্কার / Discovery:**, **আবিষ্কারক / Discoverer:**, **সময়কাল / Period:**, **কর্মস্থল / অবদান / Contributions:**, **বৈশিষ্ট্য / Rules:**, **উদাহরণ / Examples:**, **ব্যতিক্রম / Exam Trap:**) organizing ALL uploaded facts cleanly.`,
-    `  3. **## Cross-Subject Connections** — ONLY if genuinely linked to another subject/era/person (e.g., Charyapad → Pala Dynasty in Bangladesh Affairs). Omit if none exist.`,
-    `  4. **## Study Coach — Next Suggestions** — 2–3 brief, adaptive suggestions telling the user what missing high-yield details to upload/connect next (e.g., a discoverer's workplace/works, reign duration, related amendment, or easily confused dates/numbers like ২৪ vs ২৮). Clearly label these as *study suggestions*, never mixing them in as facts from their books!`,
-    `- **Bold** the exact exam-tested answers (years, founders, discoverers, alternate names, numbers, rules).`,
-    `- Keep Bengali terms in Bengali and English terms in English.`,
-    `- Put ONLY tiny footnote markers like [^1] or [^2] at the end of facts (never long book names inline).`,
-    `- At the very bottom, include \`SOURCES:\` followed by the numbered legend:`,
+    `STRICT Verbatim Book-Style Rules:`,
+    `1. **COPY EXACT CONTENT — DO NOT PARAPHRASE:** Keep the exact original sentences, wording, spelling, and especially EVERY digit/year/date/number (both Bengali ০-৯ and English 0-9) exactly as shown in the passages above. Never alter, guess, or translate words.`,
+    `2. **NO BULLET LISTS — FLOWING PARAGRAPHS ONLY:** Write like a crisp printed textbook chapter using cohesive, natural paragraphs (2–5 sentences per paragraph). Do NOT use bullet points ("- ", "* ") or numbered lists in the body.`,
+    `3. **ZERO REPETITION:** If two passages state the same sentence or fact (even with slightly different phrasing), include the clearest/most complete exact version ONCE and keep its footnote markers together (e.g. [^1][^2]).`,
+    `4. **LIGHT BOLD EMPHASIS:** Bold ONLY the key exam answers inside the sentences (years, dates, founders, discoverers, counts, rules, technical terms) so the eye catches them fast while reading.`,
+    `5. **OPTIONAL CONNECTED NOTES:** Only if "Connected Passages" above is non-empty, add a short final section titled \`## Connected Notes\` containing one compact cohesive paragraph weaving in those exact cross-subject passages (no duplicates, no bullets). Omit this section completely if none exist.`,
+    `6. **SHORT FOOTNOTES:** Place only tiny markers like [^1] or [^2] at the end of sentences (never inline book names). At the very bottom, include \`SOURCES:\` followed verbatim by the numbered legend below:`,
     sourceLegend.join("\n"),
-    `- Do NOT invent or assume facts missing from the notes above.`,
+    `7. **NO INVENTED FACTS & NO FILLER:** Do NOT add AI commentary, intro fluff ("Here is your summary"), "Study Coach" lists, or anything absent from the passages above.`,
   ]
     .filter((line) => line !== undefined)
     .join("\n");
@@ -321,7 +335,7 @@ export async function synthesizeRevisionNote(
       model: getFlashModel(),
       contents: prompt,
       config: {
-        temperature: 0.15,
+        temperature: 0.05,
       },
     })
   );
@@ -331,4 +345,140 @@ export async function synthesizeRevisionNote(
     throw new Error("Gemini returned an empty revision summary.");
   }
   return text;
+}
+
+export interface AuditCorrection {
+  factId: string;
+  originalStatement: string;
+  correctedStatement: string;
+  correctedExcerpt: string | null;
+  reason: string;
+}
+
+const AUDIT_RESPONSE_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    corrections: {
+      type: Type.ARRAY,
+      description: "Only facts that contain a genuine digit misread, spelling error, or factual mismatch vs the image. Empty array if all facts match the image.",
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          factId: { type: Type.STRING },
+          correctedStatement: {
+            type: Type.STRING,
+            description: "Corrected verbatim statement matching the exact text and digits visible on the image.",
+          },
+          correctedExcerpt: {
+            type: Type.STRING,
+            nullable: true,
+            description: "Corrected exact verbatim line/snippet from the image.",
+          },
+          reason: {
+            type: Type.STRING,
+            description: "Short explanation of the exact mismatch (e.g., 'Digit misread: ২৮ should be ২৪').",
+          },
+        },
+        required: ["factId", "correctedStatement", "reason"],
+      },
+    },
+  },
+  required: ["corrections"],
+};
+
+/**
+ * Compares saved facts for a single uploaded book page against the ORIGINAL page image
+ * to catch misread digits (e.g. ২৪ vs ২৮), typos, or factual mismatches.
+ */
+export async function auditPageFactsAgainstImage(
+  fileBuffer: Buffer,
+  mimeType: string,
+  facts: Array<{ id: string; statement: string; excerpt: string | null }>
+): Promise<AuditCorrection[]> {
+  if (facts.length === 0) return [];
+  const ai = getGeminiClient();
+  const base64Data = fileBuffer.toString("base64");
+
+  const payload = facts.map((f) => ({
+    factId: f.id,
+    statement: f.statement,
+    excerpt: f.excerpt ?? "",
+  }));
+
+  const prompt = [
+    `You are a strict proofreader verifying OCR-extracted study facts against the ORIGINAL uploaded book page image.`,
+    `Check EVERY fact below character-by-character against what is ACTUALLY printed in the image:`,
+    `- **DIGITS & NUMBERS (HIGHEST PRIORITY):** Inspect every single digit carefully for look-alike OCR errors:`,
+    `  - Bengali numerals: ৪ (4) vs ৮ (8), ১ (1) vs ৯ (9), ৩ (3) vs ৬ (6), ৭ (7) vs ২ (2), ০ (0) vs ৬ (6), ৫ (5) vs ৬ (6).`,
+    `  - English numerals: 3 vs 8, 4 vs 9, 1 vs 7, 5 vs 6, 0 vs 8.`,
+    `- **NAMES, SPELLINGS & DATES:** Check author names, years, dynasty names, article numbers, counts, and Bengali conjuncts/vowel signs.`,
+    `- **EXACTNESS:** If a fact accurately matches the image (even with harmless spacing differences), DO NOT report it. ONLY report genuine mismatches, misread digits, or inaccurate wording.`,
+    `- Copy corrected text in the EXACT original language of the image.`,
+    ``,
+    `Facts to verify (JSON):`,
+    JSON.stringify(payload, null, 2),
+    ``,
+    `Return ONLY valid JSON matching the schema with "corrections" (empty array if everything matches).`,
+  ].join("\n");
+
+  const response = await withBackoff(() =>
+    ai.models.generateContent({
+      model: getFlashModel(),
+      contents: [
+        {
+          inlineData: {
+            mimeType,
+            data: base64Data,
+          },
+        },
+        prompt,
+      ],
+      config: {
+        temperature: 0,
+        responseMimeType: "application/json",
+        responseSchema: AUDIT_RESPONSE_SCHEMA,
+      },
+    })
+  );
+
+  const directText = response.text?.trim() ?? "";
+  const candidateParts = response.candidates?.[0]?.content?.parts ?? [];
+  const fallbackText = candidateParts
+    .map((p) => (typeof p.text === "string" ? p.text : ""))
+    .join("")
+    .trim();
+  const text = directText || fallbackText;
+
+  if (!text) return [];
+
+  let parsed: {
+    corrections?: Array<{
+      factId?: string;
+      correctedStatement?: string;
+      correctedExcerpt?: string | null;
+      reason?: string;
+    }>;
+  };
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return [];
+  }
+
+  const factMap = new Map(facts.map((f) => [f.id, f]));
+  const results: AuditCorrection[] = [];
+  for (const item of parsed.corrections ?? []) {
+    if (!item.factId || !item.correctedStatement || !item.reason) continue;
+    const orig = factMap.get(item.factId);
+    if (!orig) continue;
+    if (item.correctedStatement.trim() === orig.statement.trim()) continue;
+    results.push({
+      factId: item.factId,
+      originalStatement: orig.statement,
+      correctedStatement: item.correctedStatement.trim(),
+      correctedExcerpt: item.correctedExcerpt?.trim() || orig.excerpt,
+      reason: item.reason.trim(),
+    });
+  }
+  return results;
 }
