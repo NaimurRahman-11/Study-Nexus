@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Camera,
   CheckCircle2,
+  ClipboardPaste,
+  Clock,
   FileText,
+  Image as ImageIcon,
   Loader2,
   RefreshCw,
   Sparkles,
@@ -14,8 +17,20 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { SubjectSelect } from "@/components/SubjectSelect";
+import { ToastContainer, type ToastItem } from "@/components/Toast";
 import { prepareUploadFiles, type PreparedPageFile } from "@/lib/client-media";
 import type { Subject } from "@/lib/types";
+
+const SUBJECTS_CACHE_KEY = "studynexus-subjects-v1";
+const BOOKS_CACHE_KEY = "studynexus-books-v1";
+
+interface SelectedEntry {
+  id: string;
+  file: File;
+  previewUrl: string | null;
+  fromClipboard?: boolean;
+}
 
 interface QueueItem {
   id: string;
@@ -23,10 +38,25 @@ interface QueueItem {
   pageNumber: number;
   prepared: PreparedPageFile;
   status: "queued" | "uploading" | "extracting" | "done" | "error";
+  durationMs?: number;
   error?: string;
   factsCount?: number;
   connectedSubjects?: Array<{ id: string; name: string; color: string }>;
   mergeSuggestions?: number;
+}
+
+function formatSeconds(ms: number): string {
+  const sec = ms / 1000;
+  if (sec < 60) return `${sec.toFixed(1)}s`;
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}m ${String(s).padStart(2, "0")}s`;
+}
+
+function makeClipboardFilename(mimeType: string): string {
+  const ext = mimeType.includes("jpeg") ? "jpg" : mimeType.includes("webp") ? "webp" : "png";
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  return `clipboard-${stamp}.${ext}`;
 }
 
 export default function UploadPage() {
@@ -38,16 +68,77 @@ export default function UploadPage() {
     Array<{ id: string; title: string; subject_id: string }>
   >([]);
   const [startPage, setStartPage] = useState(1);
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [entries, setEntries] = useState<SelectedEntry[]>([]);
   const [dragging, setDragging] = useState(false);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [preparing, setPreparing] = useState(false);
   const [processing, setProcessing] = useState(false);
+  const [stageLabel, setStageLabel] = useState("");
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [lastBatchSummary, setLastBatchSummary] = useState<{
+    done: number;
+    failed: number;
+    facts: number;
+    totalMs: number;
+    linkedNames: string[];
+  } | null>(null);
   const [globalError, setGlobalError] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  const loadSubjectsAndBooks = useCallback(async () => {
-    setSubjectsLoading(true);
-    setGlobalError(null);
+  const batchStartRef = useRef<number | null>(null);
+  const entriesRef = useRef<SelectedEntry[]>([]);
+
+  useEffect(() => {
+    entriesRef.current = entries;
+  }, [entries]);
+
+  // Revoke object URLs on unmount to avoid memory leaks
+  useEffect(() => {
+    return () => {
+      entriesRef.current.forEach((entry) => {
+        if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+      });
+    };
+  }, []);
+
+  const pushToast = useCallback((type: ToastItem["type"], title: string, message?: string) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, type, title, message }]);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const addFiles = useCallback(
+    (incoming: File[], fromClipboard = false) => {
+      if (incoming.length === 0) return;
+      const newEntries: SelectedEntry[] = incoming.map((file) => ({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        file,
+        previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
+        fromClipboard,
+      }));
+      setEntries((prev) => [...prev, ...newEntries]);
+      setGlobalError(null);
+      setLastBatchSummary(null);
+
+      if (fromClipboard) {
+        pushToast(
+          "success",
+          "Screenshot pasted!",
+          `Added ${incoming.length} image(s) from your clipboard.`
+        );
+      } else {
+        pushToast("info", `Added ${incoming.length} file(s)`, incoming[0].name);
+      }
+    },
+    [pushToast]
+  );
+
+  // Hydrate instantly from localStorage cache, then refresh silently from Supabase
+  const fetchSubjectsAndBooks = useCallback(async (isInitial = false) => {
+    if (!isInitial) setSubjectsLoading(true);
     try {
       const [sRes, bRes] = await Promise.all([fetch("/api/subjects"), fetch("/api/books")]);
       const sJson = await sRes.json();
@@ -58,15 +149,36 @@ export default function UploadPage() {
       setSubjects(list);
       if (list.length > 0) {
         setSubjectId((prev) => prev || list[0].id);
+        try {
+          localStorage.setItem(SUBJECTS_CACHE_KEY, JSON.stringify(list));
+        } catch {
+          // Ignore storage quota errors
+        }
       } else {
         setGlobalError(
-          "No subjects found yet. Make sure supabase/migrations/001_initial_schema.sql has been run in Supabase SQL Editor."
+          "No subjects found yet. Make sure supabase/migrations/001_initial_schema.sql and 002_grant_permissions.sql have been run."
         );
       }
       if (bRes.ok) {
         const bJson = await bRes.json();
-        setExistingBooks(bJson.books ?? []);
+        const bList = bJson.books ?? [];
+        setExistingBooks(bList);
+        try {
+          localStorage.setItem(
+            BOOKS_CACHE_KEY,
+            JSON.stringify(
+              bList.map((b: { id: string; title: string; subject_id: string }) => ({
+                id: b.id,
+                title: b.title,
+                subject_id: b.subject_id,
+              }))
+            )
+          );
+        } catch {
+          // Ignore
+        }
       }
+      setGlobalError(null);
     } catch (err) {
       setGlobalError(
         err instanceof Error ? err.message : "Could not load subjects. Check your Supabase setup."
@@ -78,68 +190,143 @@ export default function UploadPage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetch("/api/subjects"), fetch("/api/books")])
-      .then(async ([sRes, bRes]) => {
-        const sJson = await sRes.json();
-        if (!sRes.ok) {
-          throw new Error(sJson.error || `Could not load subjects (HTTP ${sRes.status}).`);
+    // Defer cache hydration to microtask so it stays hydration-safe & ESLint-clean
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      try {
+        const cachedSubj = localStorage.getItem(SUBJECTS_CACHE_KEY);
+        if (cachedSubj) {
+          const parsed = JSON.parse(cachedSubj) as Subject[];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setSubjects(parsed);
+            setSubjectId((prev) => prev || parsed[0].id);
+            setSubjectsLoading(false);
+          }
         }
-        const bJson = bRes.ok ? await bRes.json() : { books: [] };
-        if (cancelled) return;
-        const list: Subject[] = sJson.subjects ?? [];
-        setSubjects(list);
-        if (list.length > 0) {
-          setSubjectId((prev) => prev || list[0].id);
-        } else {
-          setGlobalError(
-            "No subjects found yet. Make sure supabase/migrations/001_initial_schema.sql has been run in Supabase SQL Editor."
-          );
+        const cachedBooks = localStorage.getItem(BOOKS_CACHE_KEY);
+        if (cachedBooks) {
+          const parsed = JSON.parse(cachedBooks) as Array<{
+            id: string;
+            title: string;
+            subject_id: string;
+          }>;
+          if (Array.isArray(parsed)) setExistingBooks(parsed);
         }
-        setExistingBooks(bJson.books ?? []);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setGlobalError(
-            err instanceof Error
-              ? err.message
-              : "Could not load subjects. Check your Supabase setup."
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setSubjectsLoading(false);
-      });
+      } catch {
+        // Ignore corrupt cache
+      }
+      // Refresh in background from Supabase
+      void fetchSubjectsAndBooks(true);
+    });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [fetchSubjectsAndBooks]);
 
-  function addFiles(fileList: FileList | null) {
-    if (!fileList || fileList.length === 0) return;
-    const incoming = Array.from(fileList);
-    setSelectedFiles((prev) => [...prev, ...incoming]);
-    setGlobalError(null);
+  // Global Ctrl+V / Cmd+V screenshot paste handler
+  useEffect(() => {
+    function handlePaste(e: ClipboardEvent) {
+      if (processing) return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imageFiles: File[] = [];
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith("image/")) {
+          const blob = item.getAsFile();
+          if (blob) {
+            imageFiles.push(
+              new File([blob], makeClipboardFilename(blob.type || "image/png"), {
+                type: blob.type || "image/png",
+              })
+            );
+          }
+        }
+      }
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        addFiles(imageFiles, true);
+      }
+    }
+    window.addEventListener("paste", handlePaste);
+    return () => window.removeEventListener("paste", handlePaste);
+  }, [addFiles, processing]);
+
+  // Live elapsed timer while preparing / processing
+  useEffect(() => {
+    if (!preparing && !processing) return;
+    if (batchStartRef.current === null) batchStartRef.current = Date.now();
+    const interval = setInterval(() => {
+      if (batchStartRef.current !== null) {
+        setElapsedMs(Date.now() - batchStartRef.current);
+      }
+    }, 100);
+    return () => clearInterval(interval);
+  }, [preparing, processing]);
+
+  async function handlePasteButtonClick() {
+    if (processing) return;
+    try {
+      if (!navigator.clipboard?.read) {
+        pushToast("info", "Use Ctrl+V to paste", "Take a screenshot and press Ctrl+V (or Cmd+V) right on this page.");
+        return;
+      }
+      const clipItems = await navigator.clipboard.read();
+      const imageFiles: File[] = [];
+      for (const ci of clipItems) {
+        const imgType = ci.types.find((t) => t.startsWith("image/"));
+        if (imgType) {
+          const blob = await ci.getType(imgType);
+          imageFiles.push(
+            new File([blob], makeClipboardFilename(imgType), { type: imgType })
+          );
+        }
+      }
+      if (imageFiles.length === 0) {
+        pushToast(
+          "info",
+          "No image in clipboard",
+          "Copy or capture a screenshot first, then click Paste or press Ctrl+V."
+        );
+        return;
+      }
+      addFiles(imageFiles, true);
+    } catch {
+      pushToast(
+        "info",
+        "Clipboard permission needed",
+        "No problem — simply press Ctrl+V (or Cmd+V) anywhere on this page to paste your screenshot!"
+      );
+    }
   }
 
-  function removeFile(index: number) {
-    setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
+  function removeEntry(id: string) {
+    setEntries((prev) => {
+      const target = prev.find((e) => e.id === id);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((e) => e.id !== id);
+    });
   }
 
   async function handleStartUpload(e: React.FormEvent) {
     e.preventDefault();
-    if (!subjectId || !bookTitle.trim() || selectedFiles.length === 0) {
-      setGlobalError(
-        "Please choose a subject, enter a book title, and pick at least one image or PDF."
-      );
+    if (!subjectId || !bookTitle.trim() || entries.length === 0) {
+      const msg =
+        "Please select a subject, enter a book name, and add or paste at least one screenshot or PDF.";
+      setGlobalError(msg);
+      pushToast("error", "Missing details", msg);
       return;
     }
 
     setGlobalError(null);
+    setLastBatchSummary(null);
+    batchStartRef.current = Date.now();
+    setElapsedMs(0);
     setPreparing(true);
+    setStageLabel("Compressing images & splitting PDF pages…");
 
     let items: QueueItem[] = [];
     try {
-      const prepared = await prepareUploadFiles(selectedFiles);
+      const prepared = await prepareUploadFiles(entries.map((entry) => entry.file));
       items = prepared.map((p, idx) => ({
         id: `${Date.now()}-${idx}`,
         label: p.label,
@@ -149,10 +336,14 @@ export default function UploadPage() {
       }));
       setQueue(items);
     } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : "Failed to prepare files.");
+      const msg = err instanceof Error ? err.message : "Failed to prepare files.";
+      setGlobalError(msg);
+      pushToast("error", "File preparation failed", msg);
       setPreparing(false);
+      batchStartRef.current = null;
       return;
     }
+
     setPreparing(false);
     setProcessing(true);
 
@@ -160,8 +351,16 @@ export default function UploadPage() {
       setQueue((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
     };
 
-    for (const item of items) {
+    let doneTotal = 0;
+    let failedTotal = 0;
+    let factsTotal = 0;
+    const linkedSubjectNames = new Set<string>();
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const itemStart = Date.now();
       try {
+        setStageLabel(`Uploading page ${item.pageNumber} (${i + 1}/${items.length})…`);
         updateItem(item.id, { status: "uploading" });
 
         const urlRes = await fetch("/api/upload-url", {
@@ -185,7 +384,11 @@ export default function UploadPage() {
         });
         if (!putRes.ok) throw new Error("Direct upload to Supabase Storage failed.");
 
+        setStageLabel(
+          `AI reading & linking concepts for p. ${item.pageNumber} (${i + 1}/${items.length})…`
+        );
         updateItem(item.id, { status: "extracting" });
+
         const ingestRes = await fetch("/api/ingest", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -194,30 +397,80 @@ export default function UploadPage() {
         const ingestJson = await ingestRes.json();
         if (!ingestRes.ok) throw new Error(ingestJson.error || "AI extraction failed.");
 
+        const fCount = ingestJson.summary?.factsInserted ?? 0;
+        const cSubjs: Array<{ id: string; name: string; color: string }> =
+          ingestJson.summary?.connectedSubjects ?? [];
+
+        doneTotal += 1;
+        factsTotal += fCount;
+        cSubjs.forEach((s) => linkedSubjectNames.add(s.name));
+
         updateItem(item.id, {
           status: "done",
-          factsCount: ingestJson.summary?.factsInserted ?? 0,
-          connectedSubjects: ingestJson.summary?.connectedSubjects ?? [],
+          durationMs: Date.now() - itemStart,
+          factsCount: fCount,
+          connectedSubjects: cSubjs,
           mergeSuggestions: ingestJson.summary?.mergeSuggestionsCreated ?? 0,
         });
 
-        await new Promise((r) => setTimeout(r, 1200));
+        await new Promise((r) => setTimeout(r, 900));
       } catch (err) {
+        failedTotal += 1;
+        const msg = err instanceof Error ? err.message : "Upload failed.";
         updateItem(item.id, {
           status: "error",
-          error: err instanceof Error ? err.message : "Upload failed.",
+          durationMs: Date.now() - itemStart,
+          error: msg,
         });
+        pushToast("error", `Page ${item.pageNumber} failed`, msg);
       }
     }
 
+    const totalMs = batchStartRef.current ? Date.now() - batchStartRef.current : 0;
+    setElapsedMs(totalMs);
+    batchStartRef.current = null;
     setProcessing(false);
+    setStageLabel("");
+
+    const summary = {
+      done: doneTotal,
+      failed: failedTotal,
+      facts: factsTotal,
+      totalMs,
+      linkedNames: Array.from(linkedSubjectNames),
+    };
+    setLastBatchSummary(summary);
+
+    if (doneTotal > 0 && failedTotal === 0) {
+      pushToast(
+        "success",
+        `Collected ${factsTotal} facts in ${formatSeconds(totalMs)}!`,
+        summary.linkedNames.length > 0
+          ? `Linked with ${summary.linkedNames.join(", ")}.`
+          : `All ${doneTotal} page(s) saved to your Knowledge Collections.`
+      );
+    } else if (doneTotal > 0 && failedTotal > 0) {
+      pushToast(
+        "info",
+        `Finished with ${failedTotal} error(s)`,
+        `${doneTotal} page(s) succeeded (${factsTotal} facts). You can retry failed pages in Library.`
+      );
+    }
   }
 
   const doneCount = queue.filter((q) => q.status === "done").length;
-  const progressPct = queue.length > 0 ? Math.round((doneCount / queue.length) * 100) : 0;
+  const finishedCount = queue.filter((q) => q.status === "done" || q.status === "error").length;
+  const progressPct = queue.length > 0 ? Math.round((finishedCount / queue.length) * 100) : 0;
+
+  // Quick-pick chips for books the user already uploaded
+  const matchingBooks = existingBooks
+    .filter((b) => !subjectId || b.subject_id === subjectId)
+    .slice(0, 5);
 
   return (
     <AppShell>
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+
       <div className="max-w-3xl mx-auto space-y-6">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
@@ -227,12 +480,16 @@ export default function UploadPage() {
             Upload Book Pages
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1.5">
-            Photos are auto-compressed to save free storage. Chapter PDFs split page-by-page so every citation keeps its exact printed page number.
+            Upload PDFs, take phone photos, or simply press{" "}
+            <kbd className="rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[11px] font-semibold">
+              Ctrl+V
+            </kbd>{" "}
+            to paste screenshots straight from your clipboard.
           </p>
         </div>
 
         <form onSubmit={handleStartUpload} className="surface-card p-5 sm:p-7 space-y-6">
-          {/* Step 1 */}
+          {/* Step 1: Modern Subject Dropdown + Book */}
           <div className="space-y-4">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
               <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white text-[10px]">
@@ -250,35 +507,21 @@ export default function UploadPage() {
                   {subjects.length === 0 && !subjectsLoading && (
                     <button
                       type="button"
-                      onClick={loadSubjectsAndBooks}
+                      onClick={() => fetchSubjectsAndBooks(false)}
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
                     >
                       <RefreshCw className="h-3 w-3" /> Retry
                     </button>
                   )}
                 </div>
-                <select
+
+                <SubjectSelect
+                  subjects={subjects}
                   value={subjectId}
-                  onChange={(e) => setSubjectId(e.target.value)}
-                  disabled={processing || subjectsLoading || subjects.length === 0}
-                  className="w-full rounded-xl border border-slate-300/80 dark:border-slate-700/80 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-3 focus:ring-emerald-500/15 disabled:opacity-60"
-                >
-                  {subjectsLoading && (
-                    <option value="">Loading BCS subjects…</option>
-                  )}
-                  {!subjectsLoading && subjects.length === 0 && (
-                    <option value="">No subjects loaded — see error below</option>
-                  )}
-                  {subjects.map((s) => (
-                    <option
-                      key={s.id}
-                      value={s.id}
-                      className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
-                    >
-                      {s.name_bn ? `${s.name_bn} — ${s.name}` : s.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSubjectId}
+                  loading={subjectsLoading}
+                  disabled={processing || preparing}
+                />
               </div>
 
               <div>
@@ -290,14 +533,14 @@ export default function UploadPage() {
                   min={1}
                   value={startPage}
                   onChange={(e) => setStartPage(Math.max(1, Number(e.target.value) || 1))}
-                  disabled={processing}
-                  className="w-full rounded-xl border border-slate-300/80 dark:border-slate-700/80 bg-white/90 dark:bg-slate-950/80 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-3 focus:ring-emerald-500/15"
+                  disabled={processing || preparing}
+                  className="w-full rounded-xl border border-slate-300/80 dark:border-slate-700/80 bg-white/95 dark:bg-slate-950/90 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-3 focus:ring-emerald-500/15"
                 />
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Book Name (shown on citations)
               </label>
               <input
@@ -306,25 +549,51 @@ export default function UploadPage() {
                 required
                 value={bookTitle}
                 onChange={(e) => setBookTitle(e.target.value)}
-                disabled={processing}
+                disabled={processing || preparing}
                 placeholder="e.g., MP3 Bangladesh Affairs or Bangla Sahitya"
-                className="w-full rounded-xl border border-slate-300/80 dark:border-slate-700/80 bg-white/90 dark:bg-slate-950/80 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-3 focus:ring-emerald-500/15"
+                className="w-full rounded-xl border border-slate-300/80 dark:border-slate-700/80 bg-white/95 dark:bg-slate-950/90 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-3 focus:ring-emerald-500/15"
               />
               <datalist id="existing-books">
                 {existingBooks.map((b) => (
                   <option key={b.id} value={b.title} />
                 ))}
               </datalist>
+              {matchingBooks.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {matchingBooks.map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => setBookTitle(b.title)}
+                      className="rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-emerald-500 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 transition-colors"
+                    >
+                      {b.title}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Step 2 */}
+          {/* Step 2: Drop Zone + Clipboard Paste Button */}
           <div className="space-y-3 pt-2 border-t border-slate-200/70 dark:border-slate-800">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white text-[10px]">
-                2
-              </span>
-              Add Screenshots, Photos or PDF
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white text-[10px]">
+                  2
+                </span>
+                Add Screenshots, Photos or PDF
+              </div>
+
+              <button
+                type="button"
+                disabled={processing || preparing}
+                onClick={handlePasteButtonClick}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300/80 dark:border-emerald-700/80 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 px-3 py-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 active:scale-95 transition-all disabled:opacity-50"
+              >
+                <ClipboardPaste className="h-3.5 w-3.5" />
+                Paste Screenshot
+              </button>
             </div>
 
             <label
@@ -336,9 +605,9 @@ export default function UploadPage() {
               onDrop={(e) => {
                 e.preventDefault();
                 setDragging(false);
-                addFiles(e.dataTransfer.files);
+                addFiles(Array.from(e.dataTransfer.files), false);
               }}
-              className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-7 sm:p-10 text-center cursor-pointer transition-all ${
+              className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-7 sm:p-9 text-center cursor-pointer transition-all ${
                 dragging
                   ? "border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 scale-[1.01]"
                   : "border-slate-300 dark:border-slate-700 hover:border-emerald-500 bg-slate-50/70 dark:bg-slate-950/50"
@@ -353,43 +622,64 @@ export default function UploadPage() {
                 </span>
               </div>
               <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                Tap to select photos or PDF (or drag &amp; drop)
+                Drop files, tap to browse, or press Ctrl+V to paste
               </span>
               <span className="text-xs text-slate-500 mt-1">
-                Mixed Bengali (বাংলা) &amp; English · up to 40 pages per PDF
+                Mixed Bengali (বাংলা) &amp; English · Images auto-compressed (~200–350 KB)
               </span>
               <input
                 type="file"
                 accept="image/*,application/pdf"
                 multiple
-                disabled={processing}
+                disabled={processing || preparing}
                 onChange={(e) => {
-                  addFiles(e.target.files);
+                  addFiles(Array.from(e.target.files ?? []), false);
                   e.target.value = "";
                 }}
                 className="sr-only"
               />
             </label>
 
-            {selectedFiles.length > 0 && (
-              <div className="space-y-1.5">
-                {selectedFiles.map((file, idx) => (
+            {/* File Queue Preview with Image Thumbnails */}
+            {entries.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {entries.map((entry) => (
                   <div
-                    key={`${file.name}-${idx}`}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-950/60 px-3 py-2 text-xs"
+                    key={entry.id}
+                    className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/85 dark:bg-slate-950/70 p-2 text-xs"
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <FileText className="h-4 w-4 text-emerald-600 shrink-0" />
-                      <span className="font-medium truncate">{file.name}</span>
-                      <span className="text-[11px] text-slate-400 shrink-0">
-                        {(file.size / 1024 / 1024).toFixed(2)} MB
-                      </span>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {entry.previewUrl ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={entry.previewUrl}
+                          alt={entry.file.name}
+                          className="h-11 w-11 rounded-lg object-cover border border-slate-200 dark:border-slate-800 shrink-0"
+                        />
+                      ) : (
+                        <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 shrink-0">
+                          <FileText className="h-5 w-5" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate text-slate-800 dark:text-slate-100">
+                          {entry.file.name}
+                        </div>
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                          {entry.fromClipboard && (
+                            <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400 font-semibold">
+                              <ImageIcon className="h-3 w-3" /> Clipboard
+                            </span>
+                          )}
+                          <span>{(entry.file.size / 1024 / 1024).toFixed(2)} MB</span>
+                        </div>
+                      </div>
                     </div>
-                    {!processing && (
+                    {!processing && !preparing && (
                       <button
                         type="button"
-                        onClick={() => removeFile(idx)}
-                        className="rounded-lg p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                        onClick={() => removeEntry(entry.id)}
+                        className="rounded-lg p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 shrink-0"
                         aria-label="Remove file"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -402,62 +692,116 @@ export default function UploadPage() {
           </div>
 
           {globalError && (
-            <div className="flex items-start gap-2 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 p-3 text-xs text-red-700 dark:text-red-300">
+            <div className="flex items-start gap-2 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 p-3.5 text-xs text-red-700 dark:text-red-300">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
               <span>{globalError}</span>
             </div>
           )}
 
+          {/* Submit Button with Live Timer */}
           <button
             type="submit"
-            disabled={preparing || processing || selectedFiles.length === 0}
+            disabled={preparing || processing || entries.length === 0}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white py-3.5 text-sm font-semibold shadow-md shadow-emerald-600/20 active:scale-[0.99] transition-all disabled:opacity-50"
           >
             {(preparing || processing) && <Loader2 className="h-4 w-4 animate-spin" />}
-            {preparing
-              ? "Compressing & splitting pages…"
-              : processing
-              ? `Processing (${doneCount}/${queue.length} done)…`
-              : `Extract & Connect ${selectedFiles.length > 0 ? `(${selectedFiles.length})` : "Facts"}`}
+            {preparing || processing ? (
+              <span className="flex items-center gap-2">
+                <span>{stageLabel || "Processing…"}</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-mono">
+                  <Clock className="h-3 w-3" /> {formatSeconds(elapsedMs)}
+                </span>
+              </span>
+            ) : (
+              `Extract & Connect ${entries.length > 0 ? `(${entries.length})` : "Facts"}`
+            )}
           </button>
         </form>
 
-        {/* Live Progress Queue */}
-        {queue.length > 0 && (
-          <div className="surface-card p-5 space-y-4">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-bold text-sm text-slate-900 dark:text-white">
-                  Extraction Progress ({doneCount}/{queue.length})
-                </h2>
-                {!processing && doneCount > 0 && (
-                  <Link
-                    href="/revise"
-                    className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
-                  >
-                    Open Revision Mode →
-                  </Link>
+        {/* Completion Alert Banner */}
+        {lastBatchSummary && !processing && !preparing && (
+          <div
+            className={`rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+              lastBatchSummary.failed === 0
+                ? "border-emerald-300/80 dark:border-emerald-700/70 bg-emerald-50/80 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-100"
+                : "border-amber-300/80 dark:border-amber-700/70 bg-amber-50/80 dark:bg-amber-950/35 text-amber-900 dark:text-amber-100"
+            }`}
+          >
+            <div className="flex items-start gap-2.5 text-xs sm:text-sm">
+              <CheckCircle2 className="h-5 w-5 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+              <div>
+                <div className="font-bold">
+                  Processed {lastBatchSummary.done} page(s) in{" "}
+                  {formatSeconds(lastBatchSummary.totalMs)} · {lastBatchSummary.facts} facts
+                  collected
+                  {lastBatchSummary.failed > 0 ? ` · ${lastBatchSummary.failed} failed` : ""}
+                </div>
+                {lastBatchSummary.linkedNames.length > 0 && (
+                  <div className="text-xs opacity-90 mt-0.5">
+                    Connected to: {lastBatchSummary.linkedNames.join(", ")}
+                  </div>
                 )}
               </div>
-              <div className="h-2 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+            </div>
+            <Link
+              href="/revise"
+              className="shrink-0 inline-flex items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-xs font-bold transition-colors"
+            >
+              Open Collections →
+            </Link>
+          </div>
+        )}
+
+        {/* Live Progress Queue with Per-Page Timer */}
+        {queue.length > 0 && (
+          <div className="surface-card p-5 space-y-4">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                  <span>
+                    Extraction Progress ({doneCount}/{queue.length})
+                  </span>
+                  {(processing || preparing) && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-950/70 px-2 py-0.5 text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                      <Clock className="h-3 w-3" /> {formatSeconds(elapsedMs)}
+                    </span>
+                  )}
+                </h2>
+                <span className="text-xs font-bold text-slate-500">{progressPct}%</span>
+              </div>
+
+              <div className="h-2.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-500"
-                  style={{ width: `${progressPct}%` }}
+                  className={`h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-500 transition-all duration-500 ${
+                    processing ? "animate-pulse" : ""
+                  }`}
+                  style={{ width: `${Math.max(processing ? 6 : 0, progressPct)}%` }}
                 />
               </div>
+
+              {stageLabel && (
+                <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                  {stageLabel}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2.5">
               {queue.map((item) => (
                 <div
                   key={item.id}
-                  className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-white/70 dark:bg-slate-950/50 p-3.5 text-xs"
+                  className="rounded-xl border border-slate-200/70 dark:border-slate-800 bg-white/75 dark:bg-slate-950/60 p-3.5 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="font-semibold text-slate-800 dark:text-slate-100 truncate">
                       p. {item.pageNumber} · {item.label}
                     </div>
-                    <div className="shrink-0 flex items-center gap-1.5 font-semibold">
+                    <div className="shrink-0 flex items-center gap-2 font-semibold">
+                      {item.durationMs !== undefined && (
+                        <span className="text-[10px] font-mono text-slate-400">
+                          {formatSeconds(item.durationMs)}
+                        </span>
+                      )}
                       {item.status === "queued" && <span className="text-slate-400">Queued</span>}
                       {item.status === "uploading" && (
                         <span className="text-blue-600 flex items-center gap-1">
@@ -466,7 +810,7 @@ export default function UploadPage() {
                       )}
                       {item.status === "extracting" && (
                         <span className="text-purple-600 dark:text-purple-400 flex items-center gap-1">
-                          <Loader2 className="h-3 w-3 animate-spin" /> Linking
+                          <Loader2 className="h-3 w-3 animate-spin" /> AI Linking
                         </span>
                       )}
                       {item.status === "done" && (
@@ -483,7 +827,7 @@ export default function UploadPage() {
                   </div>
 
                   {item.error && (
-                    <p className="mt-1.5 text-[11px] text-red-600 dark:text-red-400">
+                    <p className="mt-1.5 text-[11px] text-red-600 dark:text-red-400 break-words">
                       {item.error}
                     </p>
                   )}
@@ -508,16 +852,6 @@ export default function UploadPage() {
                         ))}
                       </div>
                     )}
-
-                  {item.status === "done" && (item.mergeSuggestions ?? 0) > 0 && (
-                    <div className="mt-1.5 text-[11px] text-slate-500">
-                      {item.mergeSuggestions} possible match(es) awaiting review on your{" "}
-                      <Link href="/" className="text-emerald-600 font-semibold underline">
-                        Hub
-                      </Link>
-                      .
-                    </div>
-                  )}
                 </div>
               ))}
             </div>
